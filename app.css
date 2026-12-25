@@ -149,3 +149,8 @@ textarea::placeholder { color: var(--muted); }
 
 #dmr-rows input { min-width: 110px; }
 #dmr-rows select { min-width: 105px; }
+
+button.danger { border-color: #b56a67; color: #ffd0c8; }
+#mem-table-wrap { margin-top: 18px; }
+#mem-table-wrap button { margin-inline-end: 6px; }
+#mem-fields input[type="checkbox"] { width: 22px; min-height: 22px; }

@@ -8,11 +8,12 @@
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
   <script src="/dmr.js" defer></script>
+  <script src="/memory.js" defer></script>
 </head>
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.3.1</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.4.0</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -26,11 +27,62 @@
     </section>
 
     <nav class="jump-links" aria-label="Programmer sections">
+      <a href="#memory-title">Manage scanner memory</a>
       <a href="#import-title">Conventional</a>
       <a href="#p25-title">P25 trunking</a>
       <a href="#dmr-title">DMR sites</a>
       <a href="#settings-title">Scanner settings</a>
     </nav>
+
+    <section class="import full-width" aria-labelledby="memory-title">
+      <h2 id="memory-title">Manage scanner memory</h2>
+      <p>Browse saved conventional, P25 Standard, and MotoTRBO systems. Compare duplicate names by memory index.</p>
+      <div class="actions"><button id="mem-read" type="button">Read saved systems</button></div>
+      <p id="mem-status" class="feedback" role="status"></p>
+
+      <div id="mem-picker" class="settings-grid" hidden>
+        <div><label for="mem-system">System</label><select id="mem-system"></select></div>
+        <div><label for="mem-section">Browse</label><select id="mem-section" disabled></select></div>
+        <div><label for="mem-container">Site or group</label><select id="mem-container" disabled></select></div>
+      </div>
+
+      <div class="actions" id="mem-system-actions" hidden>
+        <button type="button" id="mem-system-rename">Rename system</button>
+        <button type="button" id="mem-system-delete" class="danger">Preview system deletion</button>
+      </div>
+      <div class="actions" id="mem-container-actions" hidden>
+        <button type="button" id="mem-container-rename">Rename site or group</button>
+        <button type="button" id="mem-container-delete" class="danger">Preview site or group deletion</button>
+        <button type="button" id="mem-add-row">Add row</button>
+      </div>
+      <div class="table-scroll" id="mem-table-wrap" tabindex="0" aria-label="Saved site or group rows" hidden>
+        <table>
+          <thead><tr><th scope="col">Saved entry</th><th scope="col">Details</th>
+            <th scope="col">Index</th><th scope="col">Actions</th></tr></thead>
+          <tbody id="mem-rows"></tbody>
+        </table>
+      </div>
+
+      <form id="mem-editor" class="preview" hidden aria-labelledby="mem-editor-title">
+        <h3 id="mem-editor-title">Edit entry</h3>
+        <div class="settings-grid" id="mem-fields"></div>
+        <div class="actions"><button class="primary" type="submit">Preview changes</button>
+          <button type="button" id="mem-cancel">Cancel</button></div>
+      </form>
+
+      <section class="preview" id="mem-preview" hidden aria-labelledby="mem-preview-title">
+        <h3 id="mem-preview-title">Review change</h3>
+        <p id="mem-summary"></p>
+        <div class="table-scroll" id="mem-changes-wrap" tabindex="0" aria-label="Before and after values" hidden>
+          <table>
+            <thead><tr><th scope="col">Field</th><th scope="col">Current</th><th scope="col">Proposed</th></tr></thead>
+            <tbody id="mem-changes"></tbody>
+          </table>
+        </div>
+        <div class="actions"><button class="primary" id="mem-apply" type="button">Apply change</button>
+          <button type="button" id="mem-preview-cancel">Cancel preview</button></div>
+      </section>
+    </section>
 
     <div class="workspace">
       <section class="import" aria-labelledby="import-title">
@@ -112,7 +164,7 @@
 
     <section class="import full-width" aria-labelledby="dmr-title">
       <h2 id="dmr-title">Update MotoTRBO DMR sites</h2>
-      <p>Read the sites already on your scanner. Edit frequencies, logical channel numbers, and color codes without a file.</p>
+      <p>Read the sites already on your scanner. Edit frequencies, logical channel numbers, and color codes without a file. For deletions, use <a href="#memory-title">Manage scanner memory</a>.</p>
       <div class="actions"><button id="dmr-read" type="button">Read DMR systems</button></div>
       <p class="feedback" id="dmr-status" role="status"></p>
 

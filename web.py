@@ -13,6 +13,7 @@ import secrets
 import threading
 
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
+from memory import apply_operation, prepare_operation, read_memory, selector, validate_operation
 from radio_settings import read_settings, validate_settings, write_settings
 from trunk import program_p25, validate_p25
 from scanner import BAUD_RATES, MODEL, ScannerError, connect, display_mhz, name, parse_csv
@@ -25,12 +26,14 @@ ASSETS = {
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/dmr.js": ("dmr.js", "text/javascript; charset=utf-8"),
+    "/memory.js": ("memory.js", "text/javascript; charset=utf-8"),
 }
 USERNAME = "scanner"
 API_PATHS = {"/api/identify", "/api/export", "/api/preview", "/api/program",
              "/api/p25-preview", "/api/p25-program", "/api/settings", "/api/settings-save",
              "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
-             "/api/dmr-preview", "/api/dmr-save"}
+             "/api/dmr-preview", "/api/dmr-save",
+             "/api/memory", "/api/memory-preview", "/api/memory-save"}
 
 
 class Busy(ScannerError):
@@ -54,6 +57,12 @@ class Radio:
                 with scanner.programming():
                     if action == "export":
                         return scanner.snapshot(firmware)
+                    if action == "memory":
+                        return read_memory(scanner, system)
+                    if action == "memory-preview":
+                        return prepare_operation(scanner, system)
+                    if action == "memory-save":
+                        return apply_operation(scanner, system, groups)
                     if action == "dmr-systems":
                         return read_systems(scanner)
                     if action == "dmr-sites":
@@ -191,6 +200,16 @@ class Handler(BaseHTTPRequestHandler):
             date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
             return snapshot, {"Content-Disposition": f'attachment; filename="bcd325p2-{date}.json"'}
 
+        if self.path == "/api/memory":
+            raw = data.get("selection")
+            return radio.run("memory", selector(raw) if raw is not None else None), {}
+        if self.path in {"/api/memory-preview", "/api/memory-save"}:
+            operation = validate_operation(data.get("operation"))
+            if self.path == "/api/memory-preview":
+                return radio.run("memory-preview", operation), {}
+            if not isinstance(data.get("plan"), dict):
+                raise ValueError("Preview the change before applying it")
+            return radio.run("memory-save", operation, data["plan"]), {}
         if self.path == "/api/dmr-systems":
             return radio.run("dmr-systems"), {}
         if self.path == "/api/dmr-sites":
@@ -198,7 +217,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/dmr-site":
             return radio.run("dmr-site", index(data.get("system"), "System index"),
                              index(data.get("site"), "Site index")), {}
-        if self.path in {"/api/dmr-preview", "/api/dmr-save"}:
+        if self.path in {"/api/dmr-preview", "/api/dmr-save",
+             "/api/memory", "/api/memory-preview", "/api/memory-save"}:
             update = validate_update(data.get("update"))
             if self.path == "/api/dmr-preview":
                 return radio.run("dmr-preview", update), {}

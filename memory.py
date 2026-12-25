@@ -1,0 +1,348 @@
+"""Browse and modify one chosen scanner memory record at a time."""
+from hashlib import sha256
+import json
+import re
+
+from dmr import row_from_reply
+from scanner import AUDIO, MODES, ScannerError, display_mhz, frequency, name
+from trunk import TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, fields, frequency_entry, integer
+
+SYSTEMS = {"CNV": "Conventional", "P25S": "P25 Standard", "TRBO": "MotoTRBO DMR"}
+CONTAINERS = {
+    "CNV": {"channels": ("GIN", "channel")},
+    "P25S": {"sites": ("SIF", "frequency"), "talkgroups": ("GIN", "talkgroup")},
+    "TRBO": {"sites": ("SIF", "dmr_frequency"), "talkgroups": ("GIN", "dmr_talkgroup")},
+}
+ROWS = {
+    "channel": ("CIN", "ACC", 11, 16, 12, 13),
+    "frequency": ("TFQ", "ACC", 4, 7, 5, 6),
+    "dmr_frequency": ("TFQ", "ACC", 4, 11, 5, 6),
+    "talkgroup": ("TIN", "ACT", 7, 10, 8, 9),
+    "dmr_talkgroup": ("TIN", "ACT", 7, 10, 8, 9),
+}
+KINDS = {"channel": "channel", "frequency": "site frequency", "dmr_frequency": "DMR frequency",
+         "talkgroup": "talkgroup", "dmr_talkgroup": "DMR talkgroup"}
+AUDIO_FROM_WIRE = {value: key for key, value in AUDIO.items()}
+
+
+def memory_index(value):
+    return integer(value, "Memory index", 1, 65535)
+
+
+def selector(data):
+    fields(data, "Selection", ("system",), ("section", "container", "row"))
+    selected = {"system": memory_index(data["system"])}
+    if "section" in data:
+        section = data["section"]
+        if section not in ("sites", "talkgroups", "channels"):
+            raise ValueError("Choose sites, talkgroup groups, or channel groups")
+        selected["section"] = section
+    for key in ("container", "row"):
+        if key in data:
+            selected[key] = memory_index(data[key])
+    if ("container" in selected and "section" not in selected
+            or "row" in selected and "container" not in selected):
+        raise ValueError("Select the parent group or site first")
+    return selected
+
+
+def get_systems(radio):
+    return [(index, data) for index, data in radio.systems() if data[0] in SYSTEMS]
+
+
+def system_summary(key, record):
+    return {"index": key, "type": record[0], "type_name": SYSTEMS[record[0]], "name": record[1],
+            "quick_key": record[2], "protected": len(record) < 27 or record[26].strip() != "0"}
+
+
+def get_system(radio, key):
+    for index, data in get_systems(radio):
+        if index == key:
+            return data
+    raise ScannerError("That system is no longer available. Read systems again.")
+
+
+def containers(radio, system, record, section):
+    details = CONTAINERS[record[0]].get(section)
+    if not details:
+        raise ValueError("This system does not have that group or site type")
+    command, kind = details
+    bounds = record[13:15]
+    if section == "talkgroups":
+        bounds = radio.ask("TRN", system, minimum=TRN_FIELD_COUNT)[TRN_GROUP_BOUNDS]
+    forward, owner, minimum = (11, 12, 15) if command == "SIF" else (5, 6, 9)
+    for index, data in radio.chain(command, *bounds, forward, minimum):
+        if data[owner] != str(system):
+            raise ScannerError("A group or site has a different parent. Read systems again.")
+        yield index, data, kind
+
+
+def get_rows(radio, system, container, data, kind):
+    command, _, forward, minimum, parent, group = ROWS[kind]
+    bounds = data[13:15] if kind in ("frequency", "dmr_frequency") else data[7:9]
+    for key, row in radio.chain(command, *bounds, forward, minimum):
+        if row[parent] != str(system) or row[group] != str(container):
+            raise ScannerError("A frequency, channel, or talkgroup has a different parent. Reload the selection.")
+        yield key, row
+
+
+def get_item(items, key, description):
+    for item in items:
+        if item[0] == key:
+            return item
+    raise ScannerError(f"That {description} is no longer in the selected list. Reload the selection.")
+
+
+def stored_frequency(code):
+    return display_mhz(code) if re.fullmatch(r"[0-9]{8}", code) else None
+
+
+def row_summary(key, data, kind, *, hex_ids=False):
+    if kind == "dmr_frequency":
+        return dict(row_from_reply(key, data), locked=data[2] == "1")
+    if kind == "frequency":
+        return {"index": key, "mhz": stored_frequency(data[0]), "locked": data[2] == "1"}
+    if kind == "channel":
+        return {"index": key, "name": data[0].strip(), "mhz": stored_frequency(data[1]),
+                "modulation": data[2], "audio": AUDIO_FROM_WIRE.get(data[15]),
+                "locked": data[5] == "1", "priority": data[6] == "1"}
+    wire_id = data[1].strip()
+    valid_id = re.fullmatch(r"[0-9A-Fa-f]{1,4}" if hex_ids else r"[0-9]+", wire_id)
+    talkgroup = int(wire_id, 16 if hex_ids else 10) if valid_id else None
+    return {"index": key, "name": data[0].strip(), "id": talkgroup, "wire_id": wire_id,
+            "locked": data[2] == "1", "priority": data[3] == "1"}
+
+
+def is_hex(radio, selected, kind):
+    return kind == "talkgroup" and radio.ask("TRN", selected["system"], minimum=TRN_FIELD_COUNT)[24] == "1"
+
+
+def read_memory(radio, selected=None):
+    if selected is None:
+        return {"systems": [system_summary(key, data) for key, data in get_systems(radio)]}
+    system = selected["system"]
+    data = get_system(radio, system)
+    result = {"system": system_summary(system, data), "sections": list(CONTAINERS[data[0]])}
+    if "section" not in selected:
+        return result
+    section = selected["section"]
+    choices = list(containers(radio, system, data, section))
+    result["containers"] = [{"index": key, "name": item[1], "quick_key": item[2]}
+                            for key, item, _ in choices]
+    if "container" not in selected:
+        return result
+    key, container, kind = get_item(choices, selected["container"], "group or site")
+    hex_ids = is_hex(radio, selected, kind)
+    result["container"] = {"index": key, "name": container[1], "kind": kind,
+                           "rows": [row_summary(row, info, kind, hex_ids=hex_ids)
+                                    for row, info in get_rows(radio, system, key, container, kind)]}
+    return result
+
+
+def content_signature(value):
+    text = json.dumps(value, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return sha256(text.encode("ascii")).hexdigest()
+
+
+def target_info(radio, selected, record):
+    """Return the exact record and its descendants for a delete preview."""
+    system = selected["system"]
+    if "container" not in selected:
+        children = []
+        for section in CONTAINERS[record[0]]:
+            for key, item, kind in containers(radio, system, record, section):
+                children.append((key, item, list(get_rows(radio, system, key, item, kind))))
+        return "DSY", system, record[1], record, children
+    key, container, kind = get_item(
+        containers(radio, system, record, selected["section"]), selected["container"], "group or site"
+    )
+    rows = list(get_rows(radio, system, key, container, kind))
+    if "row" not in selected:
+        return "DGR", key, container[1], container, rows
+    row_key, row = get_item(rows, selected["row"], "row")
+    if kind in ("frequency", "dmr_frequency"):
+        label = f"{stored_frequency(row[0]) or row[0]} MHz"
+    elif kind in ("talkgroup", "dmr_talkgroup"):
+        label = f"{row[0]} ({row[1]})"
+    else:
+        label = f"{row[0]} ({stored_frequency(row[1]) or row[1]} MHz)"
+    return "DCH", row_key, label, row, []
+
+
+def delete_plan(radio, selected, record):
+    command, key, title, item, children = target_info(radio, selected, record)
+    targets = {"DSY": "system", "DGR": "site" if selected.get("section") == "sites" else "group", "DCH": "row"}
+    descendants = len(children)
+    if command == "DSY":
+        descendants += sum(len(rows) for _, _, rows in children)
+    return {"action": "delete", "system": record[1], "system_index": selected["system"],
+            "kind": targets[command], "index": key, "title": title, "descendants": descendants,
+            "signature": content_signature([selected, record[0:2], item, children])}
+
+
+def validate_operation(data):
+    fields(data, "Operation", ("action", "selection"), ("values",))
+    if data["action"] not in ("delete", "rename", "save-row"):
+        raise ValueError("Unknown memory operation")
+    result = {"action": data["action"], "selection": selector(data["selection"])}
+    if result["action"] != "delete":
+        values = data.get("values")
+        if not isinstance(values, dict):
+            raise ValueError("Provide the values to save")
+        result["values"] = values
+    return result
+
+
+def prepare_operation(radio, operation):
+    selected = operation["selection"]
+    record = get_system(radio, selected["system"])
+    if system_summary(selected["system"], record)["protected"]:
+        raise ScannerError("The system is protected or did not report its protection status.")
+    if "section" in selected and "container" not in selected:
+        raise ValueError("Select a specific site or group first")
+    action = operation["action"]
+    if action == "delete":
+        return delete_plan(radio, selected, record)
+    if action == "rename":
+        fields(operation["values"], "Rename", ("name",), ())
+        new_name = checked_name(operation["values"]["name"])
+        if "row" in selected:
+            raise ValueError("Edit a channel or talkgroup name in its row")
+        if "container" in selected:
+            key, current, kind = get_item(
+                containers(radio, selected["system"], record, selected["section"]), selected["container"],
+                "group or site",
+            )
+        else:
+            key, current, kind = selected["system"], record, "system"
+        if current[1].strip() == new_name:
+            raise ValueError("Enter a different name")
+        return {"action": action, "system": record[1], "system_index": selected["system"],
+                "index": key, "kind": kind, "before": current[1], "after": new_name,
+                "signature": content_signature([selected, record[0:2], current])}
+    return prepare_row(radio, selected, record, operation["values"])
+
+
+def checked_name(value):
+    if not isinstance(value, str):
+        raise ValueError("Enter a name")
+    return name(value)
+
+
+def checked_boolean(value):
+    if type(value) is not bool:
+        raise ValueError("Expected an on or off value")
+    return value
+
+
+def prepare_row(radio, selected, record, values):
+    if "container" not in selected:
+        raise ValueError("Choose the site or group first")
+    system = selected["system"]
+    key, container, kind = get_item(containers(radio, system, record, selected["section"]),
+                                    selected["container"], "group or site")
+    if kind in ("dmr_frequency", "dmr_talkgroup"):
+        raise ValueError("Use the DMR sites screen to edit DMR site frequencies")
+    rows = list(get_rows(radio, system, key, container, kind))
+    previous = get_item(rows, selected["row"], "row") if "row" in selected else None
+    hex_ids = is_hex(radio, selected, kind)
+    before = row_summary(*previous, kind, hex_ids=hex_ids) if previous else None
+    required = {"frequency": ("mhz", "locked"),
+                "channel": ("name", "mhz", "modulation", "audio", "locked", "priority"),
+                "talkgroup": ("name", "id", "locked", "priority")}[kind]
+    fields(values, "Row", required, ())
+    after = {}
+    for field in required:
+        value = values[field]
+        if field == "name":
+            after[field] = checked_name(value)
+        elif field == "mhz":
+            after[field] = frequency_entry(value)["serial_mhz"]
+        elif field == "modulation":
+            if value not in MODES:
+                raise ValueError("Choose a supported modulation")
+            after[field] = value
+        elif field == "audio":
+            if not isinstance(value, str) or value not in AUDIO:
+                raise ValueError("Choose an audio type")
+            after[field] = value
+        elif field == "id":
+            after[field] = integer(value, "Talkgroup ID", 1, 65535)
+        else:
+            after[field] = checked_boolean(value)
+    if before and all(before[key] == value for key, value in after.items()):
+        raise ValueError("Change at least one value")
+    return {"action": "save-row", "system": record[1], "system_index": system,
+            "kind": kind, "container": container[1], "container_index": key,
+            "index": previous[0] if previous else None, "hex_ids": hex_ids,
+            "before": before, "after": after,
+            "signature": content_signature([selected, record[0:2], container, previous])}
+
+
+def delete_record(radio, selected):
+    if "container" not in selected:
+        radio.set("DSY", selected["system"])
+        if any(key == selected["system"] for key, _ in radio.systems()):
+            raise ScannerError("The scanner still lists the system after deletion")
+        return
+    system = selected["system"]
+    record = get_system(radio, system)
+    section = selected["section"]
+    key = selected["container"]
+    if "row" not in selected:
+        radio.set("DGR", key)
+        current = get_system(radio, system)
+        if any(i == key for i, _, _ in containers(radio, system, current, section)):
+            raise ScannerError("The scanner still lists the group or site after deletion")
+        return
+    row = selected["row"]
+    radio.set("DCH", row)
+    current_key, container, kind = get_item(containers(radio, system, record, section), key, "group or site")
+    if any(i == row for i, _ in get_rows(radio, system, current_key, container, kind)):
+        raise ScannerError("The scanner still lists the row after deletion")
+
+
+def apply_operation(radio, operation, expected):
+    plan = prepare_operation(radio, operation)
+    if plan != expected:
+        raise ScannerError("The scanner data changed after preview. Review a new preview before writing.")
+    if plan["action"] == "delete":
+        delete_record(radio, operation["selection"])
+    elif plan["action"] == "rename":
+        selected = operation["selection"]
+        command, count = ("SIN", 22) if plan["kind"] == "system" else (
+            ("SIF", 20) if selected["section"] == "sites" else ("GIN", 8)
+        )
+        radio.set(command, plan["index"], plan["after"], *[""] * (count - 2))
+        if radio.ask(command, plan["index"], minimum=2)[1].strip() != plan["after"]:
+            raise ScannerError("The scanner returned a different name after saving")
+    else:
+        save_row(radio, plan)
+    return {"action": plan["action"], "title": plan.get("title") or plan.get("container") or plan["after"]}
+
+
+def save_row(radio, plan):
+    kind = plan["kind"]
+    command, allocate, _, minimum, _, _ = ROWS[kind]
+    after, before = plan["after"], plan["before"] or {}
+    key = plan["index"] or radio.allocate(allocate, plan["container_index"])
+
+    def changed(field, transform=str):
+        value = after[field]
+        return "" if field in before and before[field] == value else transform(value)
+
+    if kind == "frequency":
+        radio.set(command, key, changed("mhz", frequency), "", changed("locked", int), *[""] * 5)
+    elif kind == "channel":
+        radio.set(command, key, changed("name"), changed("mhz", frequency), changed("modulation"),
+                  "", "", changed("locked", int), changed("priority", int), "", "", "", "",
+                  changed("audio", AUDIO.__getitem__), *[""] * 5)
+    else:
+        to_wire = (lambda value: f"{value:X}") if plan["hex_ids"] else str
+        radio.set(command, key, changed("name"), changed("id", to_wire), changed("locked", int),
+                  changed("priority", int), *[""] * 9)
+    result = row_summary(int(key), radio.ask(command, key, minimum=minimum), kind, hex_ids=plan["hex_ids"])
+    if kind == "channel" and after["modulation"] == "AUTO" and result["modulation"] in MODES:
+        result["modulation"] = "AUTO"
+    if any(result.get(field) != value for field, value in after.items()):
+        raise ScannerError("The scanner returned different values after writing the row. Reload it to check.")

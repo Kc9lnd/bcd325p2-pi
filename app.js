@@ -31,7 +31,7 @@ async function request(action, data = {}) {
 async function run(status, progress, action) {
   if (operationActive) return;
   operationActive = true;
-  const controls = Array.from(document.querySelectorAll('button:not(:disabled), input[type="file"]:not(:disabled), #dmr-picker select:not(:disabled)'));
+  const controls = Array.from(document.querySelectorAll('button:not(:disabled), input[type="file"]:not(:disabled), #dmr-picker select:not(:disabled), #mem-picker select:not(:disabled)'));
   for (const control of controls) control.disabled = true;
   showStatus(status, progress);
   try {

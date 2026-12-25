@@ -101,6 +101,16 @@ class WebTests(unittest.TestCase):
         self.assertEqual(args[0], "dmr-preview")
         self.assertEqual(args[1][3][0][1]["color"], 3)
 
+    def test_memory_delete_requires_preview_and_valid_selection(self):
+        operation = {"action": "delete", "selection": {"system": 3, "section": "sites", "container": 5}}
+        self.assertEqual(self.call("/api/memory-save", {"operation": operation})[0], 400)
+        self.assertEqual(self.call("/api/memory-preview",
+                                   {"operation": {"action": "delete", "selection": {"system": 3, "row": 9}}})[0], 400)
+        self.radio.run.assert_not_called()
+        self.radio.run.return_value = {"action": "delete", "system_index": 3, "index": 5}
+        self.assertEqual(self.call("/api/memory-preview", {"operation": operation})[0], 200)
+        self.radio.run.assert_called_once_with("memory-preview", operation)
+
     def test_export_download_and_busy_response(self):
         self.radio.run.return_value = {"systems": []}
         status, headers, body = self.call("/api/export", {})

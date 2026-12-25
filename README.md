@@ -2,7 +2,7 @@
 
 An MIT-licensed browser and command-line programmer for the Uniden BCD325P2. The scanner connects over USB to a Raspberry Pi running Raspberry Pi OS. Use Safari on your iPad over Tailscale or open the app directly on the Pi.
 
-The browser can add conventional and P25 Standard systems, update sites on existing MotoTRBO DMR systems, export a snapshot, and read or change selected scanner settings. The snapshot covers conventional channels and P25 Standard sites and talkgroups, and MotoTRBO DMR sites and frequencies, with summary metadata for other system types.
+The browser can add conventional and P25 Standard systems, browse and edit saved scanner memory, update MotoTRBO DMR site frequencies, export a snapshot, and read or change selected scanner settings. The snapshot covers conventional channels and P25 Standard sites and talkgroups, and MotoTRBO DMR sites and frequencies, with summary metadata for other system types.
 
 ## Set up on the Pi 4
 
@@ -95,6 +95,20 @@ Use JSON booleans for switches. Omit an unused quick key, startup key, or number
 
 Sites stay locked while the programmer writes and verifies frequencies and talkgroup IDs. If a write fails, check the scanner for a partially created system before retrying. Press Scan after the radio leaves Remote Mode.
 
+## Manage systems already on the scanner
+
+Open **Manage scanner memory** and select **Read saved systems**. Choose a system, select what to browse, then open a site or group. Names, memory indices, and assigned quick keys help distinguish duplicates.
+
+| System type | Edit in the memory browser |
+| --- | --- |
+| Conventional | Rename systems and groups. Add or edit channel name, frequency, modulation, audio type, lockout, and priority. |
+| P25 Standard | Rename systems, sites, and talkgroup groups. Add or edit site frequencies and their lockouts, or talkgroup names, IDs, lockouts, and priority. |
+| MotoTRBO DMR | Rename systems, sites, and groups. Use **DMR sites** to edit frequencies, LCNs, and color codes. DMR talkgroup values can be read in this browser. |
+
+To delete a duplicate **site**, select its system and open the site, then select **Preview site or group deletion**. To delete an entire duplicate **system** and its contents, use **Preview system deletion** instead. Individual frequency, channel, and talkgroup rows have a **Delete…** action. The app shows the selected name, system and target indices, and the number of contained entries. Confirm the exact deletion after reviewing it. The app checks the target again before sending the command and verifies that the selected record is gone. There is no undo in the app. A JSON export is a reference snapshot.
+
+The first tests of deletion and in-place edits on a physical scanner are still pending. Protected systems are read-only when browsing memory.
+
 ## Update sites on an existing MotoTRBO DMR system
 
 1. Open **DMR sites** and select **Read DMR systems**.
@@ -102,7 +116,7 @@ Sites stay locked while the programmer writes and verifies frequencies and talkg
 3. Edit existing rows or select **Add frequency row**. Enter the frequency in MHz, the site's LCN (0–4094), and a color code (0–15 or Search). Use the assignments for your site. The app doesn't run LCN Finder.
 4. Select **Preview DMR changes** and review the current and proposed values. The preview shows the frequency sent over USB at four decimals. Select **Write DMR site changes** to confirm the edits.
 
-The editor updates selected rows and can append sites or frequencies. It doesn't delete entries or change talkgroups. A new site stays locked out until its frequencies are verified. The app reads the site again before writing to detect changes since preview. Press Scan after programming. If an operation fails, reload the site to see which changes were applied before retrying.
+The DMR site editor updates selected rows and can append sites or frequencies. Use **Manage scanner memory** for reviewed deletions. A new site stays locked out until its frequencies are verified. The app reads the site again before writing to detect changes since preview. Press Scan after programming. If an operation fails, reload the site to see which changes were applied before retrying.
 
 For the first hardware test, use **Read DMR systems** and open an existing site. Compare the displayed LCN and color code with the scanner menu. Site writes and the DMR frequency readback format still need verification on a physical scanner.
 
@@ -120,7 +134,7 @@ sudo systemctl stop mbnet-bcd325p2.service
 sudo systemctl start mbnet-bcd325p2.service
 ```
 
-P25 One Frequency, DMR One Frequency, Motorola, EDACS, LTR, manual band plans, full restore, and in-place editing of P25 and conventional systems are outside this release. Supported firmware features can be added using Uniden's remote protocol.
+P25 One Frequency, DMR One Frequency, Motorola, EDACS, LTR, manual band plans, full restore, and DMR talkgroup editing are outside this release. Supported firmware features can be added using Uniden's remote protocol.
 
 ## Update an existing checkout
 

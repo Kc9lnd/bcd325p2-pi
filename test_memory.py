@@ -1,0 +1,114 @@
+import unittest
+from unittest.mock import Mock
+
+from memory import apply_operation, prepare_operation, read_memory, validate_operation
+from scanner import Scanner, ScannerError
+from test_scanner import SerialScript
+
+
+def system_record(kind, name, head="2", tail="2", protected="0"):
+    record = [""] * 28
+    record[0:3] = [kind, name, "."]
+    record[13:15] = [head, tail]
+    record[26] = protected
+    return record
+
+
+def site_reply(label="North", next_site="0", channel="3"):
+    return ",".join(["SIF", "", label, ".", "0", "0", "AUTO", "0", "1", "", "",
+                     "0", next_site, "1", channel, channel])
+
+
+def site_frequency():
+    return "TFQ,04510250,5,0,0,0,1,2,,,,,4111"
+
+
+def channel_reply(label="Old", modulation="FM"):
+    return f"CIN,{label},01625500,{modulation},0,0,0,0,0,0,0,0,0,1,2,,1"
+
+
+class MemoryTests(unittest.TestCase):
+    def use_radio(self, exchanges):
+        wire = SerialScript(exchanges)
+        self.addCleanup(lambda: self.assertFalse(wire.exchanges))
+        return Scanner(wire)
+
+    def test_duplicate_dmr_site_delete_verifies_index_and_parent(self):
+        target = [("SIF,2", site_reply(next_site="4")), ("TFQ,3", site_frequency())]
+        radio = self.use_radio(
+            target + target + [("DGR,2", "DGR,OK"), ("SIF,4", site_reply(channel="0"))]
+        )
+        before = system_record("TRBO", "Duplicate", "2", "4")
+        other_copy = system_record("TRBO", "Duplicate", "7", "9")
+        after = system_record("TRBO", "Duplicate", "4", "4")
+        radio.systems = Mock(side_effect=[[(1, before), (10, other_copy)],
+                                          [(1, before), (10, other_copy)],
+                                          [(1, before), (10, other_copy)],
+                                          [(1, after), (10, other_copy)]])
+        operation = validate_operation({"action": "delete",
+                                        "selection": {"system": 1, "section": "sites", "container": 2}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual((plan["index"], plan["system_index"], plan["descendants"]), (2, 1, 1))
+        self.assertEqual(apply_operation(radio, operation, plan), {"action": "delete", "title": "North"})
+
+    def test_changed_site_from_same_index_aborts_delete(self):
+        radio = self.use_radio([
+            ("SIF,2", site_reply()), ("TFQ,3", site_frequency()),
+            ("SIF,2", site_reply("Replaced")), ("TFQ,3", site_frequency()),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("TRBO", "DMR"))])
+        operation = validate_operation({"action": "delete",
+                                        "selection": {"system": 1, "section": "sites", "container": 2}})
+        plan = prepare_operation(radio, operation)
+        with self.assertRaisesRegex(ScannerError, "changed after preview"):
+            apply_operation(radio, operation, plan)
+
+    def test_protected_system_cannot_be_deleted(self):
+        radio = self.use_radio([])
+        radio.systems = Mock(return_value=[(1, system_record("P25S", "Protected", protected="1"))])
+        operation = validate_operation({"action": "delete", "selection": {"system": 1}})
+        with self.assertRaisesRegex(ScannerError, "protected"):
+            prepare_operation(radio, operation)
+
+    def test_conventional_read_and_edit_only_changed_field(self):
+        group = "GIN,C,Weather,.,0,0,0,1,3,3,1"
+        target = [("GIN,2", group), ("CIN,3", channel_reply())]
+        wire = ",".join(["CIN", "3", "NOAA", *[""] * 16])
+        radio = self.use_radio(target * 3 + [(wire, "CIN,OK"), ("CIN,3", channel_reply("NOAA"))])
+        system = system_record("CNV", "Weather")
+        system[25] = "400"  # P25 wait time is the field immediately before protection.
+        radio.systems = Mock(return_value=[(1, system)])
+        selection = {"system": 1, "section": "channels", "container": 2}
+        self.assertFalse(read_memory(radio, selection)["system"]["protected"])
+        operation = validate_operation({"action": "save-row",
+                                        "selection": dict(selection, row=3),
+                                        "values": {"name": "NOAA", "mhz": "162.5500", "modulation": "FM",
+                                                   "audio": "analog", "locked": False, "priority": False}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["before"]["mhz"], "162.5500")
+        self.assertEqual(apply_operation(radio, operation, plan)["action"], "save-row")
+
+    def test_p25_talkgroup_respects_system_hex_display(self):
+        trunk = [""] * 29
+        trunk[20:22] = ["2", "2"]
+        trunk[24] = "1"
+        group = "GIN,T,Dispatch,.,0,0,0,1,3,3,1"
+        target = [("TRN,1", "TRN," + ",".join(trunk)), ("GIN,2", group),
+                  ("TIN,3", "TIN,Dispatch,8639,0,0,0,0,0,0,1,2"),
+                  ("TRN,1", "TRN," + ",".join(trunk))]
+        radio = self.use_radio(target * 2 + [
+            (",".join(["TIN", "3", "", "8640", "", "", *[""] * 9]), "TIN,OK"),
+            ("TIN,3", "TIN,Dispatch,8640,0,0,0,0,0,0,1,2"),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("P25S", "P25"))])
+        selection = {"system": 1, "section": "talkgroups", "container": 2, "row": 3}
+        operation = validate_operation({"action": "save-row", "selection": selection,
+                                        "values": {"name": "Dispatch", "id": 34368,
+                                                   "locked": False, "priority": False}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["before"]["id"], 34361)
+        self.assertEqual(apply_operation(radio, operation, plan)["action"], "save-row")
+
+
+if __name__ == "__main__":
+    unittest.main()
