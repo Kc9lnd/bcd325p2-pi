@@ -138,3 +138,11 @@ textarea::placeholder { color: var(--muted); }
 .file-label { margin: 0; }
 #p25-file { max-width: 375px; }
 #p25-precision { color: var(--focus); }
+
+.app-version {
+  display: inline-block;
+  margin-inline-start: 7px;
+  color: var(--muted);
+  text-transform: none;
+  letter-spacing: 0.02em;
+}

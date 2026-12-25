@@ -34,9 +34,9 @@ On the Pi, choose its Tailscale IPv4 address as the listening address. Replace `
 python3 web.py --port /dev/ttyACM0 --bind "$(tailscale ip -4)"
 ```
 
-Keep that terminal running. On your iPad, connect to Tailscale, open the exact HTTP address printed by the Pi in Safari, and enter the displayed username (`scanner`) and password. The password changes each time you start the server. The app accepts requests at the printed address. Use it on your private Tailscale network without forwarding the port publicly.
+Keep that terminal running. The app version appears next to BCD325P2 in the page header, and the radio firmware version appears after **Check scanner**. On your iPad, connect to Tailscale, open the exact HTTP address printed by the Pi in Safari, and enter the displayed username (`scanner`) and password. The password changes each time you start the server. The app accepts requests at the printed address. Use it on your private Tailscale network without forwarding the port publicly.
 
-Select **Check scanner** first. **Export channels** downloads a JSON snapshot. To add channels, choose a CSV in Files, enter a new system name, and select **Preview channels**. Review the rows, then choose **Write new system to scanner** and confirm.
+Select **Check scanner** first. **Export channels** downloads a JSON snapshot. To add channels, open a CSV from Files, paste CSV text, or select **Load example CSV**. Enter a new system name and select **Preview channels**. Review the rows, then choose **Write new system to scanner** and confirm.
 
 If you use a browser directly on the Pi, omit `--bind` and open `http://127.0.0.1:8765`. Use Ctrl+C in the terminal to stop the web app. Press Scan on the radio after an export or import to resume scanning.
 

@@ -4,9 +4,10 @@ const element = id => document.getElementById(id);
 const form = element("import-form");
 const systemInput = element("system");
 const fileInput = element("channels");
+const csvText = element("csv-text");
 const preview = element("preview");
 const importStatus = element("import-status");
-const buttons = Array.from(document.querySelectorAll("button"));
+const controls = Array.from(document.querySelectorAll('button, input[type="file"]'));
 let pending = null;
 
 function showStatus(target, message, error = false) {
@@ -28,14 +29,14 @@ async function request(action, data = {}) {
 }
 
 async function run(status, progress, action) {
-  for (const button of buttons) button.disabled = true;
+  for (const control of controls) control.disabled = true;
   showStatus(status, progress);
   try {
     await action();
   } catch (error) {
     showStatus(status, error.message, true);
   } finally {
-    for (const button of buttons) button.disabled = false;
+    for (const control of controls) control.disabled = false;
   }
 }
 
@@ -71,20 +72,49 @@ function clearPreview() {
 }
 
 form.addEventListener("input", clearPreview);
-fileInput.addEventListener("change", clearPreview);
+
+function loadCsv(load, source) {
+  clearPreview();
+  const previous = csvText.value;
+  run(importStatus, "Opening channel list…", async () => {
+    const text = await load();
+    if (csvText.value !== previous) {
+      showStatus(importStatus, "The CSV was edited while loading. Preview the text currently shown.");
+      return;
+    }
+    csvText.value = text;
+    showStatus(importStatus, `${source} loaded. Select Preview channels to review it.`);
+  });
+}
+
+fileInput.addEventListener("change", () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+  loadCsv(() => {
+    if (file.size > 192 * 1024) throw new Error("Choose a CSV under 192 KiB.");
+    return file.text();
+  }, file.name);
+  fileInput.value = "";
+});
+
+element("csv-example").addEventListener("click", () => {
+  loadCsv(async () => {
+    const response = await fetch("/example-channels.csv");
+    if (!response.ok) throw new Error("Could not open the example CSV.");
+    return response.text();
+  }, "Example CSV");
+});
 
 form.addEventListener("submit", event => {
   event.preventDefault();
   clearPreview();
   run(importStatus, "Validating channel list…", async () => {
-    const file = fileInput.files[0];
     const system = systemInput.value.trim();
-    if (!file) throw new Error("Choose a CSV file.");
-    if (file.size > 192 * 1024) throw new Error("Choose a CSV under 192 KiB.");
-    const csv = await file.text();
+    const csv = csvText.value;
+    if (!csv.trim()) throw new Error("Choose a CSV file, paste CSV text, or load the example.");
     const input = { system, csv };
     const data = await (await request("preview", input)).json();
-    if (file !== fileInput.files[0] || system !== systemInput.value.trim()) {
+    if (csv !== csvText.value || system !== systemInput.value.trim()) {
       showStatus(importStatus, "Inputs changed. Preview the updated channel list.");
       return;
     }

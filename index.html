@@ -11,7 +11,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2</p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.2.1</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional and P25 trunked systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -38,10 +38,15 @@
           <label for="system">System name</label>
           <input id="system" name="system" type="text" maxlength="16" placeholder="e.g. Local Weather" required>
           <small>Up to 16 characters. Use a new name for each system.</small>
-          <label for="channels">Channel list (CSV)</label>
-          <input id="channels" name="channels" type="file" accept=".csv,text/csv" required>
+          <label for="channels">Open a channel CSV (optional)</label>
+          <input id="channels" name="channels" type="file" aria-describedby="csv-help">
+          <small id="csv-help">Choose a CSV from Files or paste its contents below. Scanner snapshots are JSON.</small>
+          <label for="csv-text">Channel list (CSV)</label>
+          <textarea id="csv-text" rows="5" spellcheck="false"
+                    placeholder="group,name,frequency_mhz,modulation,audio_type"></textarea>
           <div class="actions">
             <button class="primary" type="submit" id="preview-button">Preview channels</button>
+            <button type="button" id="csv-example">Load example CSV</button>
             <a href="/example-channels.csv" download>Download example CSV</a>
           </div>
         </form>
@@ -78,7 +83,7 @@
           <button type="button" id="p25-example">Load example</button>
           <a href="/example-p25.json" download>Download example JSON</a>
           <label class="file-label" for="p25-file">Open JSON file</label>
-          <input type="file" id="p25-file" accept=".json,application/json">
+          <input type="file" id="p25-file">
         </div>
         <label for="p25-json">P25 system JSON</label>
         <textarea id="p25-json" rows="10" spellcheck="false" required
