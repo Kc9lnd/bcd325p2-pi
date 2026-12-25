@@ -62,7 +62,10 @@ class Radio:
                     info = {"model": MODEL, "firmware": firmware, "port": device, "baud": self.baud}
                     if action == "identify":
                         return info
-                    return {**scanner.live_display(), "connection": info}
+                    try:
+                        return {**scanner.live_display(), "connection": info}
+                    except (ScannerError, OSError) as error:
+                        return {"connection": info, "display_error": str(error)}
                 if action == "live-key":
                     scanner.press_live_key(system)
                     return {"sent": system}

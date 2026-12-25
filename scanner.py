@@ -110,7 +110,10 @@ class Scanner:
             self.synchronized = True
             return ["OK"]
         try:
-            prefix, *data = reply[:-1].decode("ascii").split(",")
+            # STS LCD cells may use bytes above ASCII. Retain one character per cell
+            # until the display fields have been separated.
+            encoding = "latin-1" if command == "STS" else "ascii"
+            prefix, *data = reply[:-1].decode(encoding).split(",")
         except UnicodeDecodeError as error:
             raise ScannerError(f"{command}: invalid serial data") from error
         errors = ("ERR", "NG", "FER", "ORER")
@@ -139,14 +142,18 @@ class Scanner:
         # The LCD text is fixed-width and can itself contain a comma.
         row_count = len(form)
         row_pattern = r"(.{16}),([ *_]{16}|),"
-        fixed = re.fullmatch(row_pattern * row_count + r"(.*)", ",".join(fields))
+        fixed = re.fullmatch(row_pattern * row_count + r"(.*)", ",".join(fields), re.DOTALL)
         if fixed:
             fields = list(fixed.groups()[:-1]) + fixed.groups()[-1].split(",")
         rows_end = row_count * 2
         if len(fields) < rows_end + 7 or fields[rows_end] not in ("0", "1"):
             raise ScannerError("STS: incomplete display data")
         rows = [
-            {"text": fields[2 * index], "style": fields[2 * index + 1], "large": size == "1"}
+            {
+                "text": re.sub(r"[^ -~]", "·", fields[2 * index]),
+                "style": fields[2 * index + 1],
+                "large": size == "1",
+            }
             for index, size in enumerate(form)
         ]
         signal = fields[rows_end + 6]

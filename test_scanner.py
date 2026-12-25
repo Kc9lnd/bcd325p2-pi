@@ -17,7 +17,10 @@ class SerialScript:
         expected, reply = self.exchanges.popleft()
         if request != expected.encode("ascii") + b"\r":
             raise AssertionError(f"Expected {expected!r}, sent {request!r}")
-        self.reply = reply.encode("ascii") + b"\r" if reply is not None else b""
+        if isinstance(reply, bytes):
+            self.reply = reply + b"\r"
+        else:
+            self.reply = reply.encode("ascii") + b"\r" if reply is not None else b""
         return len(request)
 
     def read_until(self, delimiter, size):

@@ -146,12 +146,12 @@ class WebTests(unittest.TestCase):
 
     def test_live_display_and_keys_do_not_enter_programming_mode(self):
         scanner_id = [("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07")]
-        rows = [("HOLD", ""), ("Local, Dispatch", ""), ("TG 100", "_" * 16), ("S0:1", "")]
+        rows = [("HOLD", ""), ("Local, Dispatch", ""), ("TG 100\x80", "_" * 16), ("S0:1", "")]
         display = ",".join(["STS", "0110", *(value for label, mode in rows
                                            for value in (label.ljust(16), mode)),
                             "1", "0", "1", "0", "", "", "3", "RED", "2"])
         port = SerialScript([
-            *scanner_id, ("STS", display), *scanner_id, ("KEY,H,P", "KEY,OK"),
+            *scanner_id, ("STS", display.encode("latin-1")), *scanner_id, ("KEY,H,P", "KEY,OK"),
             *scanner_id, ("KEY,S,P", "OK"),
             *scanner_id, ("KEY,<,P", "KEY,OK"), *scanner_id, ("KEY,>,P", "KEY,OK"),
         ])
@@ -164,10 +164,26 @@ class WebTests(unittest.TestCase):
         self.assertFalse(port.exchanges)
         self.assertEqual(result["rows"][1]["text"].strip(), "Local, Dispatch")
         self.assertTrue(result["rows"][1]["large"])
+        self.assertEqual(result["rows"][2]["text"].strip(), "TG 100·")
         self.assertEqual(result["rows"][2]["style"], "_" * 16)
         self.assertEqual(result["signal"], 3)
         self.assertTrue(result["receiving"])
         self.assertTrue(result["battery_low"])
+
+    def test_display_error_still_reports_identified_usb_device(self):
+        port = SerialScript([
+            ("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07"),
+            ("STS", "STS,NG"), ("MDL", b"MDL,BCD325P2\x80"),
+        ])
+        radio = Radio("/dev/ttyACM0", 115200)
+        with patch("web.connect") as connect:
+            connect.return_value.__enter__.return_value = Scanner(port)
+            result = radio.run("live-display")
+            self.assertIn("STS: scanner returned NG", result["display_error"])
+            self.assertEqual(result["connection"]["port"], "/dev/ttyACM0")
+            with self.assertRaisesRegex(ScannerError, "MDL: invalid serial data"):
+                radio.run("identify")
+        self.assertFalse(port.exchanges)
 
     def test_usb_detection_uses_metadata_and_prefers_stable_alias(self):
         def device(path, model):

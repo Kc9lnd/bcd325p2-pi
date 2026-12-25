@@ -96,6 +96,12 @@ function renderDisplay(display) {
   indicators.hidden = !indicators.textContent;
 }
 
+function showDisplayError(error) {
+  const message = `Display unavailable. ${error}`;
+  if (liveStatus.textContent !== message) showStatus(liveStatus, message, true);
+  if (!lastDisplay) element("live-lines").textContent = "No LCD data";
+}
+
 function refreshDisplay() {
   clearTimeout(liveTimer);
   if (document.hidden || !liveEnabled.checked || liveRead) return;
@@ -109,15 +115,17 @@ function refreshDisplay() {
       const display = await (await request("live-display")).json();
       if (liveEnabled.checked) {
         showConnection(display.connection);
-        renderDisplay(display);
-        if (liveStatus.textContent) showStatus(liveStatus, "");
+        if (display.display_error) {
+          delay = 4000;
+          showDisplayError(display.display_error);
+        } else {
+          renderDisplay(display);
+          if (liveStatus.textContent) showStatus(liveStatus, "");
+        }
       }
     } catch (error) {
       delay = 4000;
-      if (liveEnabled.checked) {
-        const message = `Display unavailable. ${error.message}`;
-        if (liveStatus.textContent !== message) showStatus(liveStatus, message, true);
-      }
+      if (liveEnabled.checked) showDisplayError(error.message);
     } finally {
       liveRead = null;
       if (liveEnabled.checked && !document.hidden) {
