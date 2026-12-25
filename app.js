@@ -43,11 +43,14 @@ async function run(status, progress, action) {
   } finally {
     for (const control of controls) control.disabled = false;
     operationActive = false;
+    refreshDisplay();
   }
 }
 
 const liveEnabled = element("live-enabled");
 const liveStatus = element("live-status");
+const liveInterval = 200;
+const liveRetryDelay = 4000;
 let liveTimer;
 let lastDisplay = "";
 
@@ -104,19 +107,16 @@ function showDisplayError(error) {
 
 function refreshDisplay() {
   clearTimeout(liveTimer);
-  if (document.hidden || !liveEnabled.checked || liveRead) return;
-  if (operationActive) {
-    liveTimer = setTimeout(refreshDisplay, 500);
-    return;
-  }
+  if (document.hidden || !liveEnabled.checked || liveRead || operationActive) return;
   liveRead = (async () => {
-    let delay = 1000;
+    const started = performance.now();
+    let retry = false;
     try {
       const display = await (await request("live-display")).json();
-      if (liveEnabled.checked) {
+      if (liveEnabled.checked && !document.hidden) {
         showConnection(display.connection);
         if (display.display_error) {
-          delay = 4000;
+          retry = true;
           showDisplayError(display.display_error);
         } else {
           renderDisplay(display);
@@ -124,11 +124,12 @@ function refreshDisplay() {
         }
       }
     } catch (error) {
-      delay = 4000;
-      if (liveEnabled.checked) showDisplayError(error.message);
+      retry = true;
+      if (liveEnabled.checked && !document.hidden) showDisplayError(error.message);
     } finally {
       liveRead = null;
-      if (liveEnabled.checked && !document.hidden) {
+      if (liveEnabled.checked && !document.hidden && !operationActive) {
+        const delay = retry ? liveRetryDelay : Math.max(50, liveInterval - (performance.now() - started));
         liveTimer = setTimeout(refreshDisplay, delay);
       }
     }
@@ -141,13 +142,12 @@ liveEnabled.addEventListener("change", () => {
 });
 document.addEventListener("visibilitychange", refreshDisplay);
 for (const button of document.querySelectorAll("[data-live-key]")) {
-  button.addEventListener("click", async () => {
+  button.addEventListener("click", () => {
     const status = element("live-key-status");
-    await run(status, "Sending scanner control…", async () => {
+    run(status, "Sending scanner control…", async () => {
       await request("live-key", { key: button.dataset.liveKey });
       showStatus(status, `${button.textContent.trim()} sent.`);
     });
-    refreshDisplay();
   });
 }
 refreshDisplay();
