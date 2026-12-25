@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.7.0</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.7.1</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -25,9 +25,32 @@
         <label class="live-toggle"><input type="checkbox" id="live-enabled" checked> Live refresh</label>
       </div>
       <div class="live-body">
-        <div class="scanner-lcd" aria-label="Scanner screen">
-          <div id="live-lines">Connecting…</div>
-          <div id="live-indicators" class="scanner-indicators" hidden></div>
+        <div>
+          <div class="scanner-lcd" aria-label="Scanner screen">
+            <div id="live-lines">Connecting…</div>
+            <div id="live-indicators" class="scanner-indicators" hidden></div>
+          </div>
+          <section class="live-adjustment" aria-labelledby="live-volume-title">
+            <h3 id="live-volume-title">Volume</h3>
+            <div class="volume-controls">
+              <button type="button" id="volume-down" aria-label="Lower volume">−</button>
+              <input type="range" id="live-volume" min="0" max="15" aria-label="Scanner volume" disabled>
+              <button type="button" id="volume-up" aria-label="Raise volume">+</button>
+            </div>
+            <button type="button" id="volume-read">Read volume</button>
+            <p id="volume-status" role="status"></p>
+          </section>
+          <section class="live-adjustment" aria-labelledby="live-quick-title">
+            <h3 id="live-quick-title">System / site quick key</h3>
+            <label for="quick-key-number">Quick key number</label>
+            <input type="number" id="quick-key-number" min="0" max="99" step="1" value="10">
+            <div class="quick-key-buttons">
+              <button type="button" id="quick-key-read">Check</button>
+              <button type="button" id="quick-key-on">Turn on</button>
+              <button type="button" id="quick-key-off">Turn off</button>
+            </div>
+            <p id="quick-key-status" role="status"></p>
+          </section>
         </div>
         <div>
           <div class="live-keys" role="group" aria-label="Scanner buttons">
@@ -36,8 +59,8 @@
             <button type="button" data-live-key="previous">Previous</button>
             <button type="button" data-live-key="next">Next</button>
           </div>
-          <details class="live-keypad">
-            <summary>Scanner keypad</summary>
+          <section class="live-keypad" aria-labelledby="live-keypad-title">
+            <h3 id="live-keypad-title">Scanner keypad</h3>
             <div class="keypad-grid" role="group" aria-label="Function keys">
               <button type="button" data-live-key="menu">Menu</button>
               <button type="button" data-live-key="function">Func</button>
@@ -59,7 +82,7 @@
               <button type="button" data-live-key="0">0</button>
               <button type="button" data-live-key="enter-yes">Enter / Yes</button>
             </div>
-          </details>
+          </section>
           <p id="live-status" role="status"></p>
           <p id="live-key-status" role="status"></p>
         </div>

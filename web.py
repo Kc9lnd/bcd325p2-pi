@@ -15,7 +15,7 @@ import threading
 
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
 from memory import apply_operation, prepare_operation, read_memory, selector, validate_operation
-from radio_settings import read_settings, validate_settings, write_settings
+from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
 from trunk import program_p25, validate_p25
 from rr_import import apply_import, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
 from scanner import (BAUD_RATES, LIVE_KEYS, MODEL, ScannerError, connect, display_mhz,
@@ -33,7 +33,7 @@ ASSETS = {
     "/rr.js": ("rr.js", "text/javascript; charset=utf-8"),
 }
 USERNAME = "scanner"
-API_PATHS = {"/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
+API_PATHS = {"/api/live-volume", "/api/site-quick-key", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
              "/api/p25-preview", "/api/p25-program", "/api/settings", "/api/settings-save",
              "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
              "/api/dmr-preview", "/api/dmr-save",
@@ -69,7 +69,11 @@ class Radio:
                 if action == "live-key":
                     scanner.press_live_key(system)
                     return {"sent": system}
+                if action == "live-volume":
+                    return adjust_volume(scanner, **system)
                 with scanner.programming():
+                    if action == "site-quick-key":
+                        return scanner.site_quick_key(system, groups)
                     if action == "export":
                         return scanner.snapshot(firmware)
                     if action == "rr-targets":
@@ -231,6 +235,20 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(key, str) or key not in LIVE_KEYS:
                 raise ValueError("Choose a scanner control shown on the page.")
             return radio.run("live-key", key), {}
+        if self.path == "/api/live-volume":
+            level, step = data.get("level"), data.get("step")
+            if level is not None:
+                validate_settings({"volume": level})
+            if step is not None and (type(step) is not int or step not in (-1, 1) or level is not None):
+                raise ValueError("Choose one volume level or one step.")
+            return radio.run("live-volume", {"level": level, "step": step}), {}
+        if self.path == "/api/site-quick-key":
+            key, enabled = data.get("key"), data.get("enabled")
+            if type(key) is not int or not 0 <= key <= 99:
+                raise ValueError("Enter a site quick key from 0 to 99.")
+            if enabled is not None and type(enabled) is not bool:
+                raise ValueError("Choose On or Off for the quick key.")
+            return radio.run("site-quick-key", key, enabled), {}
         if self.path == "/api/export":
             snapshot = radio.run("export")
             date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")

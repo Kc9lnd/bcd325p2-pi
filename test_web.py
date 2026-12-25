@@ -191,6 +191,54 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.call("/api/live-key", {"key": 0})[0], 400)
         self.radio.run.assert_not_called()
 
+    def test_live_volume_steps_and_verifies_without_programming_mode(self):
+        scanner_id = [("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07")]
+        port = SerialScript([
+            *scanner_id, ("VOL", "VOL,7"), ("VOL,8", "VOL,OK"), ("VOL", "VOL,8"),
+            *scanner_id, ("VOL", "VOL,15"),
+        ])
+        radio = Radio("/dev/ttyACM0", 115200)
+        with patch("web.connect") as connect:
+            connect.return_value.__enter__.return_value = Scanner(port)
+            self.assertEqual(radio.run("live-volume", {"step": 1}), {"volume": 8})
+            self.assertEqual(radio.run("live-volume", {"step": 1}), {"volume": 15})
+        self.assertFalse(port.exchanges)
+
+    def test_site_quick_keys_change_only_the_selected_key_and_verify(self):
+        scanner_id = [("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07")]
+        before = ["0000010000", "0000000002", *(["0000000000"] * 8)]
+        key_ten_on = [before[0], "0000000001", *before[2:]]
+        key_six_off = ["0000020000", *key_ten_on[1:]]
+        def reply(pages):
+            return "QSL," + ",".join(pages)
+
+        start = [*scanner_id, ("PRG", "PRG,OK")]
+        end = [("EPG", "EPG,OK")]
+        port = SerialScript([
+            *start, ("QSL", reply(before)), (reply(key_ten_on), "QSL,OK"),
+            ("QSL", reply(key_ten_on)), *end,
+            *start, ("QSL", reply(key_ten_on)), (reply(key_six_off), "QSL,OK"),
+            ("QSL", reply(key_six_off)), *end,
+            *start, ("QSL", reply(key_six_off)), *end,
+        ])
+        radio = Radio("/dev/ttyACM0", 115200)
+        with patch("web.connect") as connect:
+            connect.return_value.__enter__.return_value = Scanner(port)
+            self.assertEqual(radio.run("site-quick-key", 10, True), {"key": 10, "enabled": True})
+            self.assertEqual(radio.run("site-quick-key", 6, False), {"key": 6, "enabled": False})
+            self.assertEqual(radio.run("site-quick-key", 11, True), {"key": 11, "enabled": None})
+        self.assertFalse(port.exchanges)
+
+    def test_live_adjustment_routes_validate_inputs(self):
+        self.assertEqual(self.call("/api/site-quick-key", {"key": 100})[0], 400)
+        self.assertEqual(self.call("/api/site-quick-key", {"key": 10, "enabled": 1})[0], 400)
+        self.assertEqual(self.call("/api/live-volume", {"level": 16})[0], 400)
+        self.assertEqual(self.call("/api/live-volume", {"step": True})[0], 400)
+        self.radio.run.assert_not_called()
+        self.radio.run.return_value = {"key": 10, "enabled": True}
+        self.assertEqual(self.call("/api/site-quick-key", {"key": 10, "enabled": True})[0], 200)
+        self.radio.run.assert_called_once_with("site-quick-key", 10, True)
+
     def test_display_error_still_reports_identified_usb_device(self):
         port = SerialScript([
             ("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07"),

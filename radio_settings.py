@@ -94,3 +94,20 @@ def write_settings(radio, changes):
             raise ScannerError(f"{command}: a saved setting differs from readback. Reload settings.")
         applied.update(requested)
     return applied
+
+def adjust_volume(radio, level=None, step=None):
+    def read_volume():
+        current = get_command(radio, "VOL", COMMANDS["VOL"])
+        if "volume" not in current:
+            raise ScannerError("VOL: scanner did not report a valid volume level")
+        return current["volume"]
+
+    if step is not None:
+        current = read_volume()
+        limits = VALUES["volume"]
+        level = min(limits[-1], max(limits[0], current + step))
+        if level == current:
+            return {"volume": current}
+    if level is None:
+        return {"volume": read_volume()}
+    return write_settings(radio, {"volume": level})

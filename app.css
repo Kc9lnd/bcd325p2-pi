@@ -196,13 +196,6 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 .live-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .live-keys button { padding-inline: 8px; }
 .live-keypad { margin-top: 12px; }
-.live-keypad summary {
-  width: fit-content;
-  padding: 10px 0;
-  color: var(--accent);
-  font-weight: 650;
-  cursor: pointer;
-}
 .keypad-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -217,3 +210,17 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 }
 
 .connection-device { overflow-wrap: anywhere; font: 0.875rem/1.45 ui-monospace, monospace; }
+
+.live-adjustment { margin-top: 16px; }
+.volume-controls, .quick-key-buttons {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.volume-controls input { padding: 0; accent-color: var(--accent); }
+.quick-key-buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.quick-key-buttons button { padding-inline: 5px; }
+#quick-key-number { max-width: 9rem; }
+#volume-status:empty, #quick-key-status:empty { display: none; }

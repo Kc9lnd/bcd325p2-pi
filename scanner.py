@@ -180,6 +180,30 @@ class Scanner:
     def press_live_key(self, action):
         self.set("KEY", LIVE_KEYS[action], "P")
 
+    def site_quick_key(self, key, enabled=None):
+        def read_pages():
+            pages = self.ask("QSL", minimum=10)[:10]
+            if any(not re.fullmatch(r"[012]{10}", page) for page in pages):
+                raise ScannerError("QSL: scanner returned invalid quick key states")
+            return pages
+
+        page, digit = divmod(key, 10)
+        column = (digit - 1) % 10  # The display orders each page as 1–9, then 0.
+        pages = read_pages()
+        state = pages[page][column]
+        if state == "0":
+            return {"key": key, "enabled": None}
+        if enabled is not None:
+            desired = "1" if enabled else "2"
+            if state != desired:
+                row = pages[page]
+                pages[page] = row[:column] + desired + row[column + 1:]
+                self.set("QSL", *pages)
+                state = read_pages()[page][column]
+                if state != desired:
+                    raise ScannerError(f"QSL: quick key {key} did not confirm the requested state")
+        return {"key": key, "enabled": state == "1"}
+
     @contextmanager
     def programming(self):
         self.set("PRG")

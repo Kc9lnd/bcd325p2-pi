@@ -32,7 +32,7 @@ async function request(action, data = {}) {
 async function run(status, progress, action) {
   if (operationActive) return;
   operationActive = true;
-  const controls = Array.from(document.querySelectorAll('button:not(:disabled), input[type="file"]:not(:disabled), #dmr-picker select:not(:disabled), #mem-picker select:not(:disabled)'));
+  const controls = Array.from(document.querySelectorAll('button:not(:disabled), input[type="file"]:not(:disabled), #live-volume:not(:disabled), #quick-key-number:not(:disabled), #dmr-picker select:not(:disabled), #mem-picker select:not(:disabled)'));
   for (const control of controls) control.disabled = true;
   showStatus(status, progress);
   try {
@@ -147,6 +147,46 @@ for (const button of document.querySelectorAll("[data-live-key]")) {
     run(status, "Sending scanner control…", async () => {
       await request("live-key", { key: button.dataset.liveKey });
       showStatus(status, `${button.textContent.trim()} sent.`);
+    });
+  });
+}
+const volumeControl = element("live-volume");
+let confirmedVolume;
+
+function updateVolume(change = {}) {
+  const status = element("volume-status");
+  run(status, "Contacting scanner…", async () => {
+    try {
+      const result = await (await request("live-volume", change)).json();
+      confirmedVolume = result.volume;
+      volumeControl.value = confirmedVolume;
+      volumeControl.disabled = false;
+      showStatus(status, `Volume ${confirmedVolume} / 15`);
+    } catch (error) {
+      if (confirmedVolume !== undefined) volumeControl.value = confirmedVolume;
+      throw error;
+    }
+  });
+}
+
+element("volume-read").addEventListener("click", () => updateVolume());
+element("volume-down").addEventListener("click", () => updateVolume({ step: -1 }));
+element("volume-up").addEventListener("click", () => updateVolume({ step: 1 }));
+volumeControl.addEventListener("change", () => updateVolume({ level: volumeControl.valueAsNumber }));
+
+const quickKeyNumber = element("quick-key-number");
+const quickKeyStatus = element("quick-key-status");
+quickKeyNumber.addEventListener("input", () => showStatus(quickKeyStatus, ""));
+for (const [id, enabled] of [["quick-key-read", null], ["quick-key-on", true], ["quick-key-off", false]]) {
+  element(id).addEventListener("click", () => {
+    if (!quickKeyNumber.reportValidity() || !Number.isInteger(quickKeyNumber.valueAsNumber)) {
+      showStatus(quickKeyStatus, "Enter a quick key number from 0 to 99.", true);
+      return;
+    }
+    run(quickKeyStatus, "Checking scanner quick key…", async () => {
+      const result = await (await request("site-quick-key", { key: quickKeyNumber.valueAsNumber, enabled })).json();
+      const state = result.enabled === null ? "unassigned" : result.enabled ? "on" : "off";
+      showStatus(quickKeyStatus, `Quick key ${result.key} is ${state}. Press Scan to resume if needed.`);
     });
   });
 }
