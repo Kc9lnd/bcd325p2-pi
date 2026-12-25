@@ -215,6 +215,80 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "modulation"):
             prepare_operation(radio, operation)
 
+    def test_p25_band_plan_updates_only_one_slot(self):
+        site = ("SIF,2", site_reply(channel="0"))
+        before = ["0"] * 32
+        after = before.copy()
+        after[4:6] = ["A2510A2", "32"]
+        write = [""] * 32
+        write[4:6] = after[4:6]
+        radio = self.use_radio([
+            site, ("ABP,2", "ABP," + ",".join(before)),
+            site, ("ABP,2", "ABP," + ",".join(before)),
+            ("ABP,2," + ",".join(write), "ABP,OK"),
+            ("ABP,2", "ABP," + ",".join(after)),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("P25S", "MARRS"))])
+        operation = validate_operation({"action": "save-band-plan",
+                                        "selection": {"system": 1, "section": "sites", "container": 2},
+                                        "values": {"slot": 2, "row": {"base_mhz": "851.00625",
+                                                                       "spacing_khz": "6.25"}}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(apply_operation(radio, operation, plan)["title"], "North")
+
+    def test_motorola_band_plan_writes_lower_upper_spacing_and_signed_offset(self):
+        fields = site_reply(channel="0") + ",1,.,,,,,,CUSTOM"
+        site = ("SIF,2", fields)
+        before = ["0"] * 24
+        after = before.copy()
+        after[0:4] = ["08510250", "08540000", "2500", "-440"]
+        write = [""] * 24
+        write[:4] = after[:4]
+        radio = self.use_radio([
+            site, ("MCP,2", "MCP," + ",".join(before)),
+            site, ("MCP,2", "MCP," + ",".join(before)),
+            ("MCP,2," + ",".join(write), "MCP,OK"),
+            ("MCP,2", "MCP," + ",".join(after)),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("MOT", "Custom Motorola"))])
+        operation = validate_operation({"action": "save-band-plan",
+                                        "selection": {"system": 1, "section": "sites", "container": 2},
+                                        "values": {"slot": 0, "row": {"lower_mhz": "851.0250",
+                                                                       "upper_mhz": "854.0000",
+                                                                       "spacing_khz": "25", "offset": -440}}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(apply_operation(radio, operation, plan)["title"], "North")
+
+    def test_scat_frequency_volume_offset_uses_tfq_slot(self):
+        site = ("SIF,2", site_reply())
+        before = ("TFQ,3", "TFQ,08510250,,0,0,0,1,2,,NONE,0")
+        radio = self.use_radio([site, before, site, before,
+                                ("TFQ,3,,,,,,-2,,", "TFQ,OK"),
+                                ("TFQ,3", before[1][:-1] + "-2")])
+        radio.systems = Mock(return_value=[(1, system_record("EDS", "Local SCAT"))])
+        operation = validate_operation({"action": "save-row",
+                                        "selection": {"system": 1, "section": "sites", "container": 2, "row": 3},
+                                        "values": {"mhz": "851.0250", "locked": False, "volume_offset": -2}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(apply_operation(radio, operation, plan)["action"], "save-row")
+
+    def test_p25_one_frequency_nac_uses_system_command(self):
+        reply = [""] * 29
+        reply[27] = "SRCH"
+        after = reply.copy()
+        after[27] = "2B1"
+        write = [""] * 25
+        write[23] = "2B1"
+        radio = self.use_radio([("TRN,1", "TRN," + ",".join(reply))] * 2 + [
+            ("TRN,1," + ",".join(write), "TRN,OK"),
+            ("TRN,1", "TRN," + ",".join(after)),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("P25F", "Local"))])
+        operation = validate_operation({"action": "save-details", "selection": {"system": 1},
+                                        "values": {"p25_nac": "2b1"}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(apply_operation(radio, operation, plan)["title"], "Local")
+
     def test_group_quick_keys_above_nine_are_rejected(self):
         radio = self.use_radio([("GIN,2", "GIN,C,Weather,.,0,0,0,1,3,3,1")])
         radio.systems = Mock(return_value=[(1, system_record("CNV", "Weather"))])

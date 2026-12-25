@@ -8,11 +8,21 @@ from dmr import row_from_reply
 from scanner import AUDIO, MODES, Rejected, ScannerError, display_mhz, frequency, name
 from trunk import SITE_SET_FIELDS, TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, entries, fields, frequency_entry, integer, site_decimal, wire_coordinate
 
-SYSTEMS = {"CNV": "Conventional", "P25S": "P25 Standard", "TRBO": "MotoTRBO DMR"}
+SYSTEMS = {
+    "CNV": "Conventional", "P25S": "P25 Standard", "TRBO": "MotoTRBO DMR",
+    "MOT": "Motorola", "EDC": "EDACS", "EDS": "EDACS SCAT", "LTR": "LTR",
+    "P25F": "P25 One Frequency", "DMR": "DMR One Frequency",
+}
 CONTAINERS = {
     "CNV": {"channels": ("GIN", "channel")},
     "P25S": {"sites": ("SIF", "frequency"), "talkgroups": ("GIN", "talkgroup")},
     "TRBO": {"sites": ("SIF", "dmr_frequency"), "talkgroups": ("GIN", "dmr_talkgroup")},
+    "MOT": {"sites": ("SIF", "frequency"), "talkgroups": ("GIN", "other_talkgroup")},
+    "EDC": {"sites": ("SIF", "edacs_frequency"), "talkgroups": ("GIN", "other_talkgroup")},
+    "EDS": {"sites": ("SIF", "scat_frequency")},
+    "LTR": {"sites": ("SIF", "ltr_frequency"), "talkgroups": ("GIN", "other_talkgroup")},
+    "P25F": {"talkgroups": ("GIN", "other_talkgroup")},
+    "DMR": {"talkgroups": ("GIN", "other_talkgroup")},
 }
 ROWS = {
     "channel": ("CIN", "ACC", 11, 16, 12, 13),
@@ -20,9 +30,14 @@ ROWS = {
     "dmr_frequency": ("TFQ", "ACC", 4, 11, 5, 6),
     "talkgroup": ("TIN", "ACT", 7, 10, 8, 9),
     "dmr_talkgroup": ("TIN", "ACT", 7, 10, 8, 9),
+    "other_talkgroup": ("TIN", "ACT", 7, 10, 8, 9),
+    "edacs_frequency": ("TFQ", "ACC", 4, 7, 5, 6),
+    "ltr_frequency": ("TFQ", "ACC", 4, 7, 5, 6),
+    "scat_frequency": ("TFQ", "ACC", 4, 10, 5, 6),
 }
 KINDS = {"channel": "channel", "frequency": "site frequency", "dmr_frequency": "DMR frequency",
-         "talkgroup": "talkgroup", "dmr_talkgroup": "DMR talkgroup"}
+         "talkgroup": "talkgroup", "dmr_talkgroup": "DMR talkgroup", "other_talkgroup": "talkgroup",
+         "edacs_frequency": "site frequency", "ltr_frequency": "site frequency", "scat_frequency": "SCAT frequency"}
 AUDIO_FROM_WIRE = {value: key for key, value in AUDIO.items()}
 
 
@@ -80,7 +95,7 @@ def containers(radio, system, record, section):
 
 def get_rows(radio, system, container, data, kind):
     command, _, forward, minimum, parent, group = ROWS[kind]
-    bounds = data[13:15] if kind in ("frequency", "dmr_frequency") else data[7:9]
+    bounds = data[13:15] if kind.endswith("frequency") else data[7:9]
     for key, row in radio.chain(command, *bounds, forward, minimum):
         if row[parent] != str(system) or row[group] != str(container):
             raise ScannerError("A frequency, channel, or talkgroup has a different parent. Reload the selection.")
@@ -101,8 +116,13 @@ def stored_frequency(code):
 def row_summary(key, data, kind, *, hex_ids=False):
     if kind == "dmr_frequency":
         return dict(row_from_reply(key, data), locked=data[2] == "1")
-    if kind == "frequency":
-        return {"index": key, "mhz": stored_frequency(data[0]), "locked": data[2] == "1"}
+    if kind.endswith("frequency"):
+        result = {"index": key, "mhz": stored_frequency(data[0]), "locked": data[2] == "1"}
+        if kind in ("edacs_frequency", "ltr_frequency") and data[1].isdigit():
+            result["lcn"] = int(data[1])
+        if kind == "scat_frequency" and re.fullmatch(r"[+-]?[0-3]", data[9]):
+            result["volume_offset"] = int(data[9])
+        return result
     if kind == "channel":
         return {"index": key, "name": data[0].strip(), "mhz": stored_frequency(data[1]),
                 "modulation": data[2], "audio": AUDIO_FROM_WIRE.get(data[15]),
@@ -125,20 +145,26 @@ DETAIL_FIELDS = {
         "quick_key": (2, 99), "locked": (4, None), "attenuation": (6, None),
         "modulation": (5, None), "hold_seconds": (3, 255), "startup_key": (16, 9),
         "latitude": (17, 90), "longitude": (18, 180), "range": (19, 125),
-        "gps_enabled": (20, None),
+        "gps_enabled": (20, None), "motorola_band": (22, None), "edacs_type": (23, None),
     }),
     "GIN": (7, {"quick_key": (2, 9), "locked": (3, None)}),
-    "TRN": (25, {"id_mode": (0, None)}),
+    "TRN": (25, {"id_mode": (0, None), "p25_nac": (27, None)}),
 }
 
 
 # SIF writes omit the list pointers and sequence number returned by reads.
 SITE_WRITE_POSITIONS = {
     "quick_key": 1, "hold_seconds": 2, "locked": 3, "modulation": 4, "attenuation": 5,
-    "startup_key": 9, "latitude": 10, "longitude": 11, "range": 12, "gps_enabled": 13,
+    "startup_key": 9, "latitude": 10, "longitude": 11, "range": 12, "gps_enabled": 13, "motorola_band": 15, "edacs_type": 16,
 }
 COORDINATES = {"latitude": (2, "NS"), "longitude": (3, "EW")}
-MODULATION = ("AUTO", "FM", "NFM")
+DETAIL_CHOICES = {
+    "modulation": ("AUTO", "FM", "NFM"),
+    "motorola_band": ("STD", "SPL", "CUSTOM"),
+    "edacs_type": ("WIDE", "NARROW"),
+}
+NAC = re.compile(r"(?:[0-9A-F]{1,3}|SRCH)")
+
 
 
 def read_coordinate(raw, field, maximum):
@@ -177,9 +203,13 @@ def read_details(command, record):
                     result[field] = number
                 elif field == "range" and 1 <= number <= maximum * 2:
                     result[field] = number / 2
-        elif field == "modulation":
-            if raw in MODULATION:
+        elif field in DETAIL_CHOICES:
+            if raw in DETAIL_CHOICES[field]:
                 result[field] = raw
+        elif field == "p25_nac":
+            raw = raw.upper()
+            if NAC.fullmatch(raw):
+                result[field] = raw if raw == "SRCH" else raw.zfill(3)
         elif raw in ("0", "1"):
             result[field] = ("ID Search" if raw == "1" else "ID Scan") if field == "id_mode" else raw == "1"
     return result
@@ -192,7 +222,7 @@ def details_target(radio, selected, system_record):
                                   selected["container"], "group or site")
         command = CONTAINERS[system_record[0]][selected["section"]][0]
         return command, key, record
-    if system_record[0] == "CNV":
+    if system_record[0] in ("CNV", "EDS"):
         return "SIN", system, system_record
     return "TRN", system, radio.ask("TRN", system, minimum=TRN_FIELD_COUNT)
 
@@ -202,6 +232,8 @@ def prepare_details(radio, selected, record, values):
         raise ValueError("Choose a saved system, site, or group")
     command, key, current = details_target(radio, selected, record)
     before = read_details(command, current)
+    if record[0] != "P25F":
+        before.pop("p25_nac", None)
     fields(values, "Settings", (), before)
     after = {}
     for field, value in values.items():
@@ -223,9 +255,16 @@ def prepare_details(radio, selected, record, values):
             if distance < Decimal("0.5") or distance % Decimal("0.5"):
                 raise ValueError("Site range must be 0.5 to 125 in steps of 0.5")
             value = float(distance)
-        elif field == "modulation":
-            if value not in MODULATION:
-                raise ValueError("Choose Auto, FM, or NFM")
+        elif field in DETAIL_CHOICES:
+            if value not in DETAIL_CHOICES[field]:
+                raise ValueError(f"Choose a supported {field.replace('_', ' ')}")
+        elif field == "p25_nac":
+            value = value.strip().upper() if isinstance(value, str) else ""
+            if value == "SEARCH":
+                value = "SRCH"
+            if NAC.fullmatch(value) is None:
+                raise ValueError("Enter Search or a hexadecimal NAC from 000 to FFF")
+            value = value if value == "SRCH" else value.zfill(3)
         elif value not in ("ID Scan", "ID Search"):
             raise ValueError("Choose ID Scan or ID Search")
         if value != before[field]:
@@ -257,7 +296,9 @@ def save_details(radio, plan):
             args[position] = wire_coordinate(value, *COORDINATES[field])
         elif field == "range":
             args[position] = int(value * 2)
-        elif field == "modulation":
+        elif field == "p25_nac":
+            args[23] = value
+        elif field in DETAIL_CHOICES:
             args[position] = value
         elif field == "id_mode":
             args[position] = int(value == "ID Search")
@@ -287,7 +328,10 @@ def read_memory(radio, selected=None):
     result = {"system": system_summary(system, data), "sections": list(CONTAINERS[data[0]])}
     if "section" not in selected:
         command, _, detail_record = details_target(radio, selected, data)
-        result["system"]["details"] = read_details(command, detail_record)
+        details = read_details(command, detail_record)
+        if data[0] != "P25F":
+            details.pop("p25_nac", None)
+        result["system"]["details"] = details
         return result
     section = selected["section"]
     choices = list(containers(radio, system, data, section))
@@ -300,6 +344,7 @@ def read_memory(radio, selected=None):
     hex_ids = is_hex(radio, selected, kind)
     result["container"] = {"index": key, "name": container[1], "kind": kind,
                            "details": read_details(CONTAINERS[data[0]][section][0], container),
+                           "band_plan": data[0] in ("P25S", "MOT") and section == "sites",
                            "rows": [row_summary(row, info, kind, hex_ids=hex_ids)
                                     for row, info in get_rows(radio, system, key, container, kind)]}
     return result
@@ -326,9 +371,9 @@ def target_info(radio, selected, record):
     if "row" not in selected:
         return "DGR", key, container[1], container, rows
     row_key, row = get_item(rows, selected["row"], "row")
-    if kind in ("frequency", "dmr_frequency"):
+    if kind.endswith("frequency"):
         label = f"{stored_frequency(row[0]) or row[0]} MHz"
-    elif kind in ("talkgroup", "dmr_talkgroup"):
+    elif kind in ("talkgroup", "dmr_talkgroup", "other_talkgroup"):
         label = f"{row[0]} ({row[1]})"
     else:
         label = f"{row[0]} ({stored_frequency(row[1]) or row[1]} MHz)"
@@ -348,7 +393,7 @@ def delete_plan(radio, selected, record):
 
 def validate_operation(data):
     fields(data, "Operation", ("action", "selection"), ("values",))
-    if data["action"] not in ("delete", "delete-frequencies", "rename", "save-row", "save-details"):
+    if data["action"] not in ("delete", "delete-frequencies", "rename", "save-row", "save-details", "save-band-plan"):
         raise ValueError("Unknown memory operation")
     result = {"action": data["action"], "selection": selector(data["selection"])}
     if result["action"] == "delete-frequencies":
@@ -385,6 +430,114 @@ def frequency_delete_plan(radio, selected, record, keys):
             "rows": [{"index": key, "mhz": stored_frequency(row[0])} for key, row in targets],
             "signature": content_signature([selected, record[:2], site, targets])}
 
+BAND_PLANS = {
+    "P25S": ("ABP", 16, ("base_mhz", "spacing_khz")),
+    "MOT": ("MCP", 6, ("lower_mhz", "upper_mhz", "spacing_khz", "offset")),
+}
+MOTOROLA_STEPS = {
+    500, 625, 1000, 1250, 1500, 1875, 2000, 2500, 3000, 3125, 3500, 3750, 4000,
+    4375, 4500, 5000, 5500, 5625, 6000, 6250, 6500, 6875, 7000, 7500, 8000, 8125,
+    8500, 8750, 9000, 9375, 9500, 10000,
+}
+
+
+def band_plan_target(radio, selected, record):
+    if selected.get("section") != "sites" or "container" not in selected or "row" in selected:
+        raise ValueError("Choose a P25 Standard or Motorola site")
+    if record[0] not in BAND_PLANS:
+        raise ValueError("This system type does not use a manual band plan in this editor")
+    _, site, _ = get_item(containers(radio, selected["system"], record, "sites"),
+                          selected["container"], "site")
+    command, count, keys = BAND_PLANS[record[0]]
+    if command == "MCP" and read_details("SIF", site).get("motorola_band") != "CUSTOM":
+        raise ValueError("Set Motorola band plan to Custom in Edit site settings first")
+    return command, count, keys, site
+
+
+def band_rows(radio, command, index, count, keys):
+    width = len(keys)
+    reply = radio.ask(command, index, minimum=count * width)
+    rows = []
+    for start in range(0, count * width, width):
+        raw = reply[start:start + width]
+        if command == "ABP":
+            if any(re.fullmatch(r"[0-9A-Fa-f]+", value) is None for value in raw):
+                raise ScannerError("The scanner did not report a readable P25 band plan")
+            base, spacing = (int(value, 16) for value in raw)
+            values = [str(Decimal(base) / 200000), str(Decimal(spacing) / 8)]
+        else:
+            if not any(raw):
+                raw = ["0"] * width
+            if any(re.fullmatch(r"-?[0-9]+", value) is None for value in raw):
+                raise ScannerError("The scanner did not report a readable Motorola band plan")
+            lower, upper, spacing, offset = raw
+            values = [str(Decimal(lower) / 10000), str(Decimal(upper) / 10000),
+                      str(Decimal(spacing) / 100), int(offset)]
+        rows.append(dict(zip(keys, values)))
+    return rows
+
+
+def read_band_plan(radio, selected):
+    record = get_system(radio, selected["system"])
+    if system_summary(selected["system"], record)["protected"]:
+        raise ScannerError("This system is read-only.")
+    command, count, keys, site = band_plan_target(radio, selected, record)
+    return {"title": site[1], "command": command,
+            "rows": band_rows(radio, command, selected["container"], count, keys)}
+
+
+def encode_band_row(values, command, keys):
+    fields(values, "Band plan row", keys, ())
+    spacing = site_decimal(values["spacing_khz"], "spacing (kHz)", 128)
+    if command == "ABP":
+        base = site_decimal(values["base_mhz"], "base frequency (MHz)", 960)
+        base_units, step_units = base * 200000, spacing * 8
+        if base < 25 or base_units % 1 or spacing <= 0 or step_units % 1:
+            raise ValueError("Use a P25 base of 25–960 MHz in 5 Hz steps and spacing in 0.125 kHz steps")
+        return [f"{int(base_units):X}", f"{int(step_units):X}"], {
+            "base_mhz": str(Decimal(int(base_units)) / 200000),
+            "spacing_khz": str(Decimal(int(step_units)) / 8),
+        }
+    lower = frequency_entry(values["lower_mhz"])
+    upper = frequency_entry(values["upper_mhz"])
+    low, high = Decimal(lower["serial_mhz"]), Decimal(upper["serial_mhz"])
+    if low > high or low != Decimal(lower["mhz"]) or high != Decimal(upper["mhz"]):
+        raise ValueError("Enter lower and upper Motorola frequencies in order at 0.0001 MHz precision")
+    steps = spacing * 100
+    if steps not in MOTOROLA_STEPS:
+        raise ValueError("Enter a Motorola spacing supported by the scanner")
+    offset = integer(values["offset"], "Offset", -1023, 1023)
+    return [frequency(lower["serial_mhz"]), frequency(upper["serial_mhz"]), int(steps), offset], {
+        "lower_mhz": format(low.normalize(), "f"), "upper_mhz": format(high.normalize(), "f"),
+        "spacing_khz": str(Decimal(int(steps)) / 100), "offset": offset,
+    }
+
+
+def prepare_band_plan(radio, selected, record, values):
+    fields(values, "Band plan change", ("slot", "row"), ())
+    command, count, keys, site = band_plan_target(radio, selected, record)
+    slot = integer(values["slot"], "Band plan slot", 0, count - 1)
+    wire, after = encode_band_row(values["row"], command, keys)
+    index = selected["container"]
+    before = band_rows(radio, command, index, count, keys)[slot]
+    if all(Decimal(before[key]) == Decimal(value) for key, value in after.items()):
+        raise ValueError("Change at least one band plan value")
+    return {"action": "save-band-plan", "title": site[1], "command": command, "index": index,
+            "slot": slot, "count": count, "keys": list(keys), "before": before, "after": after, "wire": wire,
+            "signature": content_signature([selected, record[:2], site, before])}
+
+
+def save_band_plan(radio, plan):
+    command, index, slot, keys = plan["command"], plan["index"], plan["slot"], plan["keys"]
+    width = len(keys)
+    args = [""] * (plan["count"] * width)
+    args[slot * width:(slot + 1) * width] = plan["wire"]
+    radio.set(command, index, *args)
+    saved = band_rows(radio, command, index, plan["count"], keys)[slot]
+    if any(Decimal(saved[key]) != Decimal(value) for key, value in plan["after"].items()):
+        raise ScannerError("The scanner did not confirm the band plan row. Read it again before retrying.")
+
+
 def prepare_operation(radio, operation):
     selected = operation["selection"]
     record = get_system(radio, selected["system"])
@@ -397,6 +550,8 @@ def prepare_operation(radio, operation):
         return delete_plan(radio, selected, record)
     if action == "delete-frequencies":
         return frequency_delete_plan(radio, selected, record, operation["values"]["rows"])
+    if action == "save-band-plan":
+        return prepare_band_plan(radio, selected, record, operation["values"])
     if action == "save-details":
         return prepare_details(radio, selected, record, operation["values"])
     if action == "rename":
@@ -437,13 +592,18 @@ def prepare_row(radio, selected, record, values):
     system = selected["system"]
     key, container, kind = get_item(containers(radio, system, record, selected["section"]),
                                     selected["container"], "group or site")
-    if kind in ("dmr_frequency", "dmr_talkgroup"):
+    if kind in ("dmr_frequency", "dmr_talkgroup", "other_talkgroup"):
         raise ValueError("Use the DMR sites screen to edit DMR site frequencies")
     rows = list(get_rows(radio, system, key, container, kind))
     previous = get_item(rows, selected["row"], "row") if "row" in selected else None
     hex_ids = is_hex(radio, selected, kind)
     before = row_summary(*previous, kind, hex_ids=hex_ids) if previous else None
+    if kind == "scat_frequency" and (before is None or "volume_offset" not in before):
+        raise ValueError("Choose a saved SCAT frequency that reports its volume offset")
     required = {"frequency": ("mhz", "locked"),
+                "edacs_frequency": ("mhz", "locked", "lcn"),
+                "ltr_frequency": ("mhz", "locked", "lcn"),
+                "scat_frequency": ("mhz", "locked", "volume_offset"),
                 "channel": ("name", "mhz", "modulation", "audio", "locked", "priority"),
                 "talkgroup": ("name", "id", "locked", "priority")}[kind]
     fields(values, "Row", required, ())
@@ -462,11 +622,15 @@ def prepare_row(radio, selected, record, values):
             if not isinstance(value, str) or value not in AUDIO:
                 raise ValueError("Choose an audio type")
             after[field] = value
+        elif field == "lcn":
+            after[field] = integer(value, "LCN", 1, 30 if kind == "edacs_frequency" else 20)
+        elif field == "volume_offset":
+            after[field] = integer(value, "Volume offset", -3, 3)
         elif field == "id":
             after[field] = integer(value, "Talkgroup ID", 1, 65535)
         else:
             after[field] = checked_boolean(value)
-    if before and all(before[key] == value for key, value in after.items()):
+    if before and all(before.get(key) == value for key, value in after.items()):
         raise ValueError("Change at least one value")
     return {"action": "save-row", "system": record[1], "system_index": system,
             "kind": kind, "container": container[1], "container_index": key,
@@ -532,6 +696,8 @@ def apply_operation(radio, operation, expected):
         radio.set(command, plan["index"], plan["after"], *[""] * (count - 2))
         if radio.ask(command, plan["index"], minimum=2)[1].strip() != plan["after"]:
             raise ScannerError("The scanner returned a different name after saving")
+    elif plan["action"] == "save-band-plan":
+        save_band_plan(radio, plan)
     elif plan["action"] == "save-details":
         save_details(radio, plan)
     else:
@@ -549,8 +715,11 @@ def save_row(radio, plan):
         value = after[field]
         return "" if field in before and before[field] == value else transform(value)
 
-    if kind == "frequency":
-        radio.set(command, key, changed("mhz", frequency), "", changed("locked", int), *[""] * 5)
+    if kind.endswith("frequency"):
+        lcn = changed("lcn") if "lcn" in after else ""
+        volume = changed("volume_offset") if "volume_offset" in after else ""
+        radio.set(command, key, changed("mhz", frequency), lcn, changed("locked", int),
+                  "", "", volume, "", "")
     elif kind == "channel":
         radio.set(command, key, changed("name"), changed("mhz", frequency), changed("modulation"),
                   "", "", changed("locked", int), changed("priority", int), "", "", "", "",

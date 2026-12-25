@@ -17,7 +17,10 @@ const memFieldNames = {name: "Name", mhz: "Frequency (MHz)", id: "Talkgroup ID",
   quick_key: "Quick key", id_mode: "Talkgroup mode", modulation: "Modulation", audio: "Audio type", locked: "Locked out", priority: "Priority",
   latitude: "Latitude", longitude: "Longitude", range: "GPS range (scanner units)",
   gps_enabled: "Use GPS location", attenuation: "Attenuation", hold_seconds: "Hold time (seconds)",
-  startup_key: "Startup key"};
+  startup_key: "Startup key", motorola_band: "Motorola band plan", edacs_type: "EDACS site type",
+  p25_nac: "P25 NAC (Search or hex)", lcn: "Logical channel number", volume_offset: "Volume offset",
+  base_mhz: "Base frequency (MHz)", lower_mhz: "Lower frequency (MHz)",
+  upper_mhz: "Upper frequency (MHz)", spacing_khz: "Spacing (kHz)", offset: "Offset"};
 let memView = null;
 let memPending = null;
 let memDraft = null;
@@ -40,6 +43,7 @@ function memCloseEditor() {
   memDraft = null;
   memInitialDetails = null;
   memEditor.hidden = true;
+  element("mem-band-panel").hidden = true;
   memClearPreview();
 }
 
@@ -136,6 +140,7 @@ function memRowDetails(row) {
   if (row.mhz) values.push(`${row.mhz} MHz`);
   if (row.id != null || row.wire_id) values.push(`ID ${row.id ?? row.wire_id}`);
   if (row.lcn != null) values.push(`LCN ${row.lcn}`);
+  if (row.volume_offset != null) values.push(`Volume offset ${row.volume_offset}`);
   if (row.color != null) values.push(`Color ${row.color === "SRCH" ? "Search" : row.color}`);
   if (row.modulation) values.push(row.modulation);
   if (row.audio) values.push(row.audio);
@@ -191,8 +196,9 @@ memDeleteSelected.addEventListener("click", () => {
 function memRenderRows() {
   const rows = document.createDocumentFragment();
   const {container, system} = memView;
-  const editable = !container.kind.startsWith("dmr_");
-  const selectable = !system.protected && ["frequency", "dmr_frequency"].includes(container.kind);
+  const editable = !["dmr_frequency", "dmr_talkgroup", "other_talkgroup"].includes(container.kind);
+  const selectable = !system.protected && container.kind.endsWith("frequency");
+  element("mem-band-plan").hidden = !container.band_plan || system.protected;
   element("mem-select-heading").hidden = memDeleteSelected.hidden = !selectable || !container.rows.length;
   for (const item of container.rows) {
     const row = document.createElement("tr");
@@ -208,14 +214,14 @@ function memRenderRows() {
     row.insertCell().textContent = item.index;
     const action = row.insertCell();
     if (!system.protected) {
-      if (editable) action.append(memButton("Edit", () => memEditRow(item)));
+      if (editable && (container.kind !== "scat_frequency" || item.volume_offset != null)) action.append(memButton("Edit", () => memEditRow(item)));
       action.append(memButton("Delete…", () => memDelete({...memSelection(), row: item.index}), true));
     }
     rows.append(row);
   }
   memRows.replaceChildren(rows);
   memUpdateFrequencySelection();
-  element("mem-add-row").hidden = !editable;
+  element("mem-add-row").hidden = !editable || container.kind === "scat_frequency";
   element("mem-container-settings").hidden = !Object.keys(container.details).length;
   element("mem-container-settings").textContent =
     memSection.value === "sites" ? "Edit site settings" : "Edit group settings";
@@ -244,7 +250,8 @@ function memControl(key, value) {
   const maximum = memDraft?.selection.container && memDraft.selection.section !== "sites" ? 9 : 99;
   const siteSettings = memDraft?.action === "save-details" && memDraft.selection.section === "sites";
   const modes = {modulation: siteSettings ? ["AUTO", "FM", "NFM"] : ["AUTO", "AM", "FM", "NFM", "WFM", "FMB"], audio: ["all", "analog", "digital"],
-    id_mode: ["ID Scan", "ID Search"]};
+    id_mode: ["ID Scan", "ID Search"], motorola_band: ["STD", "SPL", "CUSTOM"], edacs_type: ["WIDE", "NARROW"]};
+  const labels = {none: "None", STD: "Standard", SPL: "Splinter", CUSTOM: "Custom", WIDE: "Wide", NARROW: "Narrow"};
   if (key === "quick_key") modes.quick_key = ["none", ...Array.from({length: maximum + 1}, (_, i) => String(i))];
   if (key === "startup_key") modes.startup_key = ["none", ...Array.from({length: 10}, (_, i) => String(i))];
   const choices = modes[key];
@@ -252,17 +259,19 @@ function memControl(key, value) {
   field.id = label.htmlFor;
   field.name = key;
   if (choices) {
-    for (const choice of choices) field.append(new Option(choice === "none" ? "None" : choice, choice));
+    for (const choice of choices) field.append(new Option(labels[choice] ?? choice, choice));
     field.value = choices.includes(value) ? value : choices[0];
   } else if (typeof value === "boolean") {
     field.type = "checkbox";
     field.checked = value;
   } else {
-    const limits = {id: [1, 65535, 1], hold_seconds: [0, 255, 1], range: [0.5, 125, 0.5]};
+    const limits = {id: [1, 65535, 1], hold_seconds: [0, 255, 1], range: [0.5, 125, 0.5],
+      offset: [-1023, 1023, 1], volume_offset: [-3, 3, 1], lcn: [1, memView.container?.kind === "ltr_frequency" ? 20 : 30, 1]};
     field.type = limits[key] ? "number" : "text";
     if (limits[key]) [field.min, field.max, field.step] = limits[key];
-    if (["mhz", "latitude", "longitude"].includes(key)) field.inputMode = "decimal";
+    if ((key.endsWith("_mhz") || ["mhz", "latitude", "longitude", "spacing_khz"].includes(key))) field.inputMode = "decimal";
     if (key === "name") field.maxLength = 16;
+    if (key === "p25_nac") field.maxLength = 6;
     field.value = value ?? "";
     field.required = true;
   }
@@ -301,9 +310,30 @@ function memEditRow(item) {
       priority: item?.priority ?? false};
   } else {
     values = {mhz: item?.mhz ?? "", locked: item?.locked ?? false};
+    if (["edacs_frequency", "ltr_frequency"].includes(kind)) values.lcn = item?.lcn ?? "";
+    if (kind === "scat_frequency") values.volume_offset = item.volume_offset;
   }
   memOpenEditor({action: "save-row", selection}, item ? `Edit saved entry · index ${item.index}` : "Add entry", values);
 }
+
+element("mem-band-plan").addEventListener("click", () => {
+  if (operationActive) return;
+  memCloseEditor();
+  const selection = memSelection();
+  run(memStatus, "Reading the site band plan…", async () => {
+    const plan = await (await request("site-band-plan", {selection})).json();
+    element("mem-band-title").textContent = `Band plan for ${plan.title}`;
+    const buttons = plan.rows.map((row, slot) => {
+      const number = plan.command === "ABP" ? slot.toString(16).toUpperCase() : slot + 1;
+      const frequency = row.base_mhz ?? row.lower_mhz;
+      return memButton(`Slot ${number}${Number(frequency) ? ` · ${frequency} MHz` : " · empty"}`, () =>
+        memOpenEditor({action: "save-band-plan", selection, slot}, `Edit ${plan.title} band plan slot ${number}`, row));
+    });
+    element("mem-band-rows").replaceChildren(...buttons);
+    element("mem-band-panel").hidden = false;
+    showStatus(memStatus, "Choose a band plan slot to edit.");
+  });
+});
 
 function memEditDetails(level) {
   const selection = memSelection(level);
@@ -399,6 +429,11 @@ memEditor.addEventListener("submit", event => {
       field.type === "number" ? field.valueAsNumber : field.value.trim();
     if (memInitialDetails?.[field.name] !== value) values[field.name] = value;
   }
+  if (memDraft.action === "save-band-plan") {
+    const {action, selection, slot} = memDraft;
+    memRequestPreview({action, selection, values: {slot, row: values}});
+    return;
+  }
   memRequestPreview({...memDraft, values});
 });
 
@@ -436,7 +471,10 @@ function memRequestPreview(operation) {
       element("mem-summary").textContent = `Rename “${plan.before}” (index ${plan.index}) in ${plan.system}.`;
       appendRow(rows, ["Name", plan.before, plan.after]);
     } else {
-      element("mem-summary").textContent = plan.action === "save-details"
+      const slot = plan.slot == null ? "" : plan.command === "ABP" ? plan.slot.toString(16).toUpperCase() : plan.slot + 1;
+      element("mem-summary").textContent = plan.action === "save-band-plan"
+        ? `Edit band plan slot ${slot} for ${plan.title}.`
+        : plan.action === "save-details"
         ? `Edit settings for ${plan.title} · index ${plan.index}.`
         : `${plan.index == null ? "Add to" : `Edit index ${plan.index} in`} ${plan.container} · ${plan.system}.`;
       for (const [key, value] of Object.entries(plan.after)) {

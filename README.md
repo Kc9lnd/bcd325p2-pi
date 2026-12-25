@@ -170,7 +170,18 @@ sudo systemctl stop mbnet-bcd325p2.service
 sudo systemctl start mbnet-bcd325p2.service
 ```
 
-P25 One Frequency, DMR One Frequency, Motorola, EDACS, LTR, manual band plans, full restore, and DMR talkgroup editing are outside this release. Supported firmware features can be added using Uniden's remote protocol.
+Under **Manage scanner memory**, select a saved system to edit the options its radio type exposes.
+
+| System type | Browser editing |
+| --- | --- |
+| P25 Standard | **Edit band plan** for 16 slots with base frequency and spacing. |
+| Motorola | Select **Custom** in **Edit site settings**, then use **Edit band plan** for six slots with lower and upper frequencies, spacing, and offset. |
+| P25 One Frequency | **Edit system settings** for the P25 NAC. Use Search or a three-digit hexadecimal value. |
+| EDACS | **Edit site settings** for Wide or Narrow. **Edit** a site frequency to change its LCN. |
+| EDACS SCAT | **Edit** a saved frequency to change its volume offset when reported by the scanner. |
+| LTR | **Edit** a site frequency to change its LCN. |
+
+The site editor shows settings reported by the scanner for that site. The trunking protocol is chosen at system creation. NXDN editing, full restore, and DMR talkgroup editing remain outside this release.
 
 ## Update an existing checkout
 

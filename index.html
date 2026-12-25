@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.9.3</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.9.4</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -115,16 +115,16 @@
 
     <nav class="jump-links" aria-label="Programmer sections">
       <a href="#memory-title">Manage scanner memory</a>
+      <a href="#settings-title">Scanner settings</a>
       <a href="#rr-title">RadioReference import</a>
       <a href="#import-title">Conventional</a>
       <a href="#p25-title">P25 trunking</a>
       <a href="#dmr-title">DMR sites</a>
-      <a href="#settings-title">Scanner settings</a>
     </nav>
 
     <section class="import full-width" aria-labelledby="memory-title">
       <h2 id="memory-title">Manage scanner memory</h2>
-      <p>Browse saved conventional, P25 Standard, and MotoTRBO systems. Compare duplicate names by memory index.</p>
+      <p>Browse saved conventional and trunked systems. Compare duplicate names by memory index.</p>
       <div class="actions">
         <button id="mem-read" type="button">Read saved systems</button>
         <button id="export" type="button">Export channels</button>
@@ -144,6 +144,7 @@
         <button type="button" id="mem-system-delete" class="danger">Preview system deletion</button>
       </div>
       <div class="actions" id="mem-container-actions" hidden>
+        <button type="button" id="mem-band-plan" hidden>Edit band plan</button>
         <button type="button" id="mem-container-settings">Edit site or group settings</button>
         <button type="button" id="mem-container-rename">Rename site or group</button>
         <button type="button" id="mem-container-delete" class="danger">Preview site or group deletion</button>
@@ -158,6 +159,11 @@
           <tbody id="mem-rows"></tbody>
         </table>
       </div>
+
+      <section class="preview" id="mem-band-panel" hidden aria-labelledby="mem-band-title">
+        <h3 id="mem-band-title">Site band plan</h3>
+        <div class="actions" id="mem-band-rows"></div>
+      </section>
 
       <form id="mem-editor" class="preview" hidden aria-labelledby="mem-editor-title">
         <h3 id="mem-editor-title">Edit entry</h3>
@@ -181,6 +187,17 @@
         <div class="actions"><button class="primary" id="mem-apply" type="button">Apply change</button>
           <button type="button" id="mem-preview-cancel">Cancel preview</button></div>
       </section>
+    </section>
+
+    <section class="import full-width" aria-labelledby="settings-title">
+      <h2 id="settings-title">Scanner settings</h2>
+      <p>Read the current values, then change the settings you want to save.</p>
+      <div class="actions"><button id="read-settings" type="button">Read scanner settings</button></div>
+      <p class="feedback" id="settings-status" role="status"></p>
+      <form id="settings-form" hidden>
+        <div class="settings-grid" id="settings-fields"></div>
+        <div class="actions"><button class="primary" type="submit">Save changed settings</button></div>
+      </form>
     </section>
 
     <section class="import full-width" aria-labelledby="rr-title">
@@ -383,16 +400,6 @@
       </section>
     </section>
 
-    <section class="import full-width" aria-labelledby="settings-title">
-      <h2 id="settings-title">Scanner settings</h2>
-      <p>Read the current values, then change the settings you want to save.</p>
-      <div class="actions"><button id="read-settings" type="button">Read scanner settings</button></div>
-      <p class="feedback" id="settings-status" role="status"></p>
-      <form id="settings-form" hidden>
-        <div class="settings-grid" id="settings-fields"></div>
-        <div class="actions"><button class="primary" type="submit">Save changed settings</button></div>
-      </form>
-    </section>
   </main>
 </body>
 </html>

@@ -14,7 +14,7 @@ import secrets
 import threading
 
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
-from memory import apply_operation, prepare_operation, read_memory, selector, validate_operation
+from memory import apply_operation, prepare_operation, read_band_plan, read_memory, selector, validate_operation
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
 from trunk import program_p25, validate_p25
 from rr_import import apply_import, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
@@ -38,7 +38,7 @@ API_PATHS = {"/api/live-volume", "/api/site-quick-key", "/api/live-display", "/a
              "/api/p25-preview", "/api/p25-program", "/api/settings", "/api/settings-save",
              "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
              "/api/dmr-preview", "/api/dmr-save",
-             "/api/memory", "/api/memory-preview", "/api/memory-save",
+             "/api/memory", "/api/site-band-plan", "/api/memory-preview", "/api/memory-save",
              "/api/rr-parse", "/api/rr-targets", "/api/rr-preview", "/api/rr-program"}
 
 
@@ -97,6 +97,8 @@ class Radio:
             return apply_import(scanner, system, groups)
         if action == "memory":
             return read_memory(scanner, system)
+        if action == "site-band-plan":
+            return read_band_plan(scanner, system)
         if action == "memory-preview":
             return prepare_operation(scanner, system)
         if action == "memory-save":
@@ -291,6 +293,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/memory":
             raw = data.get("selection")
             return radio.run("memory", selector(raw) if raw is not None else None), {}
+        if self.path == "/api/site-band-plan":
+            return radio.run("site-band-plan", selector(data.get("selection"))), {}
         if self.path in {"/api/memory-preview", "/api/memory-save"}:
             operation = validate_operation(data.get("operation"))
             if self.path == "/api/memory-preview":
