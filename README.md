@@ -73,6 +73,22 @@ Names cannot contain commas. Grouping uses the exact group name in the CSV. Use 
 
 The new system is locked out while channels are being added, then unlocked on success. If a write is interrupted, inspect the scanner for a partially created system before retrying. If the scanner stays in Remote Mode after disconnecting, power-cycle it.
 
+## Import sites and talkgroups from RadioReference
+
+Open **RadioReference import** in the browser. Go to the trunked system in the [RadioReference database](https://www.radioreference.com/db/) and download the **Sites CSV** and **Talkgroups CSV** from its download page, or copy each table with its column headers and paste it into the corresponding box. If you only need one site, choose **Enter one site by hand** and paste its frequencies.
+
+1. Select **Load sites** and **Load talkgroups** for the sources you have. Parsing runs locally on your Pi without accessing the scanner or signing in to RadioReference. The scanner does not need both files to add to one of its existing systems.
+2. Select a destination. You can create a **new P25 Standard** system or use **Read existing systems** to choose a stored P25 or MotoTRBO system. If names match, compare the scanner memory indices.
+3. Check only the sites and talkgroups you want. Filter the talkgroups by category, name, or decimal ID. Entries marked fully encrypted are unavailable for selection. Labels are shortened to 16 characters for the scanner screen.
+4. For MotoTRBO, enter the published LCN for each selected frequency. Set a published color code or choose **Search**. The app does not infer LCNs from the frequency order.
+5. Select **Preview RadioReference import**. Check the destination, the four-decimal frequencies sent to the radio, and which existing names or IDs will be skipped. Then select **Write selected entries** and confirm.
+
+The importer adds sites and talkgroups to your selected system. It keeps an existing site with the same scanner name and keeps previously programmed talkgroup IDs. Use **Manage scanner memory** or **DMR sites** for edits to saved rows. To change the destination talkgroup group, enter a new group name or the exact name of an existing group. If your existing system has 500 talkgroup entries, create a new P25 system and select the subset you want. A site-only new P25 system starts in ID Search.
+
+Known filenames of the form `trs_sites_<id>.csv` and `trs_tg_<id>.csv` must have matching IDs when used together. With pasted or renamed sources, make sure they are from the same system. Download privileges are managed by RadioReference. This workflow uses files or text that you provide and does not request RadioReference credentials.
+
+The importer was tested with sample CSV and tab-separated tables and simulated scanner replies. Writes through this importer still need a test on a physical BCD325P2.
+
 ## Add a P25 Standard trunked system
 
 In the web app, select **P25 trunking**, then **Load example**. Replace the example names, site frequencies, and talkgroup IDs with your real values. You can also open your own JSON file. Select **Preview P25 system**, review the site and talkgroup rows, and select **Write new P25 system**. It adds a new system and leaves existing systems alone. Use a unique name for the first hardware test.

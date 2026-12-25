@@ -9,11 +9,12 @@
   <script src="/app.js" defer></script>
   <script src="/dmr.js" defer></script>
   <script src="/memory.js" defer></script>
+  <script src="/rr.js" defer></script>
 </head>
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.4.0</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.5.0</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -27,12 +28,102 @@
     </section>
 
     <nav class="jump-links" aria-label="Programmer sections">
+      <a href="#rr-title">RadioReference import</a>
       <a href="#memory-title">Manage scanner memory</a>
       <a href="#import-title">Conventional</a>
       <a href="#p25-title">P25 trunking</a>
       <a href="#dmr-title">DMR sites</a>
       <a href="#settings-title">Scanner settings</a>
     </nav>
+
+    <section class="import full-width" aria-labelledby="rr-title">
+      <h2 id="rr-title">Import from RadioReference</h2>
+      <p>Open your trunked system in the <a href="https://www.radioreference.com/db/" target="_blank" rel="noopener noreferrer">RadioReference database</a>. Use the site or talkgroup CSV, or copy the table with its headers.</p>
+      <div class="rr-sources">
+        <div>
+          <label for="rr-site-file">Sites CSV</label>
+          <input type="file" id="rr-site-file">
+          <label for="rr-site-paste">Or paste the sites table</label>
+          <textarea id="rr-site-paste" rows="3" spellcheck="false" placeholder="Include the site names and frequencies"></textarea>
+          <button type="button" id="rr-parse-sites">Load sites</button>
+          <details class="rr-manual">
+            <summary>Enter one site by hand</summary>
+            <label for="rr-manual-site">Site name</label><input id="rr-manual-site">
+            <label for="rr-manual-frequencies">Site frequencies (MHz)</label>
+            <textarea id="rr-manual-frequencies" rows="2" spellcheck="false" placeholder="Separate frequencies with spaces or commas"></textarea>
+            <button type="button" id="rr-manual-load">Load this site</button>
+          </details>
+        </div>
+        <div>
+          <label for="rr-tg-file">Talkgroups CSV</label>
+          <input type="file" id="rr-tg-file">
+          <label for="rr-tg-paste">Or paste the talkgroups table</label>
+          <textarea id="rr-tg-paste" rows="3" spellcheck="false" placeholder="Include the DEC and Alpha Tag headers"></textarea>
+          <button type="button" id="rr-parse-tg">Load talkgroups</button>
+        </div>
+      </div>
+      <p class="feedback" id="rr-status" role="status"></p>
+
+      <div id="rr-selection" hidden>
+        <div class="settings-grid">
+          <div><label for="rr-target">Destination</label><select id="rr-target"><option value="">New P25 Standard system</option></select></div>
+          <div id="rr-name-box"><label for="rr-name">New system name</label><input id="rr-name" maxlength="16" placeholder="e.g. MARRS Local"></div>
+          <div><label for="rr-group">Talkgroup group</label><input id="rr-group" maxlength="16" value="RR Talkgroups"></div>
+        </div>
+        <div class="actions"><button type="button" id="rr-read-targets">Read existing systems</button></div>
+
+        <section class="preview" id="rr-site-section" hidden aria-labelledby="rr-site-heading">
+          <h3 id="rr-site-heading">Choose sites</h3>
+          <div class="table-scroll" tabindex="0" aria-label="RadioReference sites">
+            <table>
+              <thead><tr><th scope="col">Use</th><th scope="col">Site</th><th scope="col">Frequencies</th></tr></thead>
+              <tbody id="rr-site-rows"></tbody>
+            </table>
+          </div>
+          <p id="rr-dmr-help" hidden>For each selected DMR site, enter the published LCN for every frequency. Choose Search when the color code is unknown.</p>
+          <div class="table-scroll" id="rr-dmr-area" hidden tabindex="0" aria-label="DMR frequency details">
+            <table>
+              <thead><tr><th scope="col">Site</th><th scope="col">MHz</th><th scope="col">LCN</th><th scope="col">Color code</th></tr></thead>
+              <tbody id="rr-dmr-rows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="preview" id="rr-talk-section" hidden aria-labelledby="rr-talk-heading">
+          <h3 id="rr-talk-heading">Choose talkgroups</h3>
+          <div class="settings-grid">
+            <div><label for="rr-category">Category</label><select id="rr-category"></select></div>
+            <div><label for="rr-filter">Filter by name or ID</label><input id="rr-filter" type="search"></div>
+          </div>
+          <div class="actions">
+            <button type="button" id="rr-select-visible">Select visible</button>
+            <button type="button" id="rr-clear-talkgroups">Clear talkgroup selection</button>
+          </div>
+          <p id="rr-talk-count" role="status"></p>
+          <div class="table-scroll" tabindex="0" aria-label="RadioReference talkgroups">
+            <table>
+              <thead><tr><th scope="col">Use</th><th scope="col">ID</th><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Mode</th></tr></thead>
+              <tbody id="rr-talk-rows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="actions"><button type="button" class="primary" id="rr-preview-button">Preview RadioReference import</button></div>
+      </div>
+
+      <section class="preview" id="rr-preview" hidden aria-labelledby="rr-preview-heading">
+        <h3 id="rr-preview-heading">Review import</h3>
+        <p id="rr-summary"></p>
+        <p id="rr-skipped"></p>
+        <div class="table-scroll" tabindex="0" aria-label="Entries to program">
+          <table>
+            <thead><tr><th scope="col">Type</th><th scope="col">Entry</th><th scope="col">Value to write</th></tr></thead>
+            <tbody id="rr-preview-rows"></tbody>
+          </table>
+        </div>
+        <button type="button" class="primary" id="rr-write">Write selected entries</button>
+      </section>
+    </section>
 
     <section class="import full-width" aria-labelledby="memory-title">
       <h2 id="memory-title">Manage scanner memory</h2>

@@ -1,0 +1,121 @@
+import unittest
+from unittest.mock import Mock, patch
+
+from rr_import import add_to_system, apply_import, parse_sites, parse_talkgroups, plan_import, validate_selection
+from scanner import Scanner, ScannerError
+from test_scanner import SerialScript
+
+
+def source(**changes):
+    data = {"type": "P25S", "target": None, "name": "Local Test", "group": "Dispatch",
+            "sites": [{"name": "Central", "frequencies": [{"mhz": "851.00625"}]}],
+            "talkgroups": [{"id": 1234, "name": "Local Fire"}]}
+    data.update(changes)
+    return data
+
+
+def system_record(kind="P25S", first="0"):
+    data = [""] * 28
+    data[0:2] = [kind, "Local"]
+    data[13:15] = [first, first]
+    data[26] = "0"
+    return data
+
+
+def trunk(group="0"):
+    data = [""] * 29
+    data[20:22] = [group, group]
+    data[24] = "0"
+    return data
+
+
+class RadioReferenceTests(unittest.TestCase):
+    def test_reads_trailing_site_frequency_columns_and_control_suffixes(self):
+        data = parse_sites('RFSS,Site,NAC,Description,County,Frequency\n'
+                           '1,3,222,"North Campus, East District",Example,851.0125c,851.00625,852.0000a\n'
+                           '1,4,222,"North Campus, East District",Example,853.0125')
+        first, second = data["sites"]
+        self.assertEqual([f["mhz"] for f in first["frequencies"]], ["851.0125", "851.00625", "852.0000"])
+        self.assertEqual([f["control"] for f in first["frequencies"]], [True, False, True])
+        self.assertLessEqual(len(first["name"]), 16)
+        self.assertNotEqual(first["name"], second["name"])
+
+    def test_talkgroup_csv_and_pasted_categories(self):
+        csv = "Decimal,Hex,Alpha Tag,Mode,Description,Tag,Category\n" \
+              '100,64,Dispatch,D,"First, Main",Fire,Local\n101,65,Encrypted TG,TE,Tac,Fire,Local\n'
+        first, second = parse_talkgroups(csv)["talkgroups"]
+        self.assertEqual((first["id"], first["description"], first["category"]), (100, "First, Main", "Local"))
+        self.assertTrue(second["encrypted"])
+        paste = "City Fire\nDEC\tHEX\tMode\tAlpha Tag\tDescription\tTag\n" \
+                "202\tCA\tT Enc\tCity TAC\tTac\tFire\nCentral\n" \
+                "203\tCB\tTe\tFriendly\tTalk\tFire\n"
+        first, second = parse_talkgroups(paste)["talkgroups"]
+        self.assertEqual((first["category"], second["category"]), ("City Fire", "Central"))
+        self.assertTrue(first["encrypted"])
+        self.assertFalse(second["encrypted"])
+
+    def test_dmr_requires_explicit_lcn_and_accepts_larger_talkgroup_ids(self):
+        sites = [{"name": "Central", "frequencies": [{"mhz": "451.0250", "color": "SRCH"}]}]
+        data = source(type="TRBO", target=1, sites=sites, talkgroups=[{"id": 80000, "name": "Local"}])
+        with self.assertRaisesRegex(ValueError, "LCN"):
+            validate_selection(data)
+        sites[0]["frequencies"][0]["lcn"] = 7
+        self.assertEqual(validate_selection(data)["talkgroups"][0]["id"], 80000)
+        with self.assertRaisesRegex(ValueError, "Talkgroup ID"):
+            validate_selection(source(talkgroups=data["talkgroups"]))
+
+    def test_existing_plan_preserves_duplicates_and_appends_to_matching_group(self):
+        radio = Mock(spec=Scanner)
+        radio.systems.return_value = [(1, system_record(first="2"))]
+        radio.ask.return_value = trunk("3")
+        site = [""] * 15
+        site[1], site[12] = "Central", "1"
+        group = ["T", "Dispatch", ".", "0", "0", "0", "1", "4", "4"]
+        row = ["Old", "1234", "0", "0", "0", "0", "0", "0", "1", "3"]
+        radio.chain.side_effect = [[(2, site)], [(3, group)], [(4, row)]]
+        config = validate_selection(source(target=1, talkgroups=[{"id": 1234, "name": "Old"},
+                                                               {"id": 1235, "name": "New"}]))
+        plan = plan_import(radio, config)
+        self.assertEqual(plan["sites"], [])
+        self.assertEqual(plan["existing_group"], 3)
+        self.assertEqual(plan["talkgroups"], [{"id": 1235, "name": "New"}])
+        self.assertEqual(plan["skipped"], ["Existing site kept: Central", "Existing talkgroup kept: 1234"])
+        radio.set.assert_not_called()
+
+    def test_new_p25_requires_a_site_and_uses_existing_programmer(self):
+        with self.assertRaisesRegex(ValueError, "at least one site"):
+            validate_selection(source(sites=[]))
+        radio = Mock(spec=Scanner)
+        radio.systems.return_value = []
+        config = validate_selection(source())
+        plan = plan_import(radio, config)
+        with patch("rr_import.program_p25") as program:
+            result = apply_import(radio, config, plan)
+        self.assertEqual(result, {"name": "Local Test", "sites": 1, "talkgroups": 1})
+        self.assertEqual(program.call_args.args[1]["sites"][0]["frequencies"][0]["serial_mhz"], "851.0062")
+        with self.assertRaisesRegex(ScannerError, "changed since preview"):
+            apply_import(radio, config, dict(plan, name="stale"))
+
+    def test_appends_dmr_using_serial_protocol_and_verifies_before_unlocking(self):
+        data = source(type="TRBO", target=1, sites=[
+            {"name": "Central", "frequencies": [{"mhz": "451.0250", "lcn": 7, "color": 13}]},
+        ])
+        config = validate_selection(data)
+        plan = dict(config, hex_ids=False, existing_group=9)
+        radio = Scanner(SerialScript([
+            ("AST,1,", "AST,2"),
+            (",".join(["SIF", "2", "Central", ".", "0", "1", "AUTO", "0", "1", "", "", ".", *[""] * 9]), "SIF,OK"),
+            ("SIF,2", "SIF,,Central,.,0,1,AUTO,0,1,,,,,1"),
+            ("ACC,2", "ACC,3"), ("TFQ,3,04510250,7,0,,,,,13", "TFQ,OK"),
+            ("TFQ,3", "TFQ,04510250,7,0,0,0,1,2,,,,,4109"),
+            ("ACT,9", "ACT,10"), ("TIN,10,Local Fire,1234,0,0" + "," * 9, "TIN,OK"),
+            ("TIN,10", "TIN,Local Fire,1234"),
+            (",".join(["SIF", "2", "Central", ".", "0", "0", "AUTO", "0", "1", "", "", ".", *[""] * 9]), "SIF,OK"),
+            ("SIF,2", "SIF,,Central,.,0,0"),
+        ]))
+        add_to_system(radio, 1, plan)
+        self.assertFalse(radio.port.exchanges)
+
+
+if __name__ == "__main__":
+    unittest.main()

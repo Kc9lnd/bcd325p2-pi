@@ -111,6 +111,22 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.call("/api/memory-preview", {"operation": operation})[0], 200)
         self.radio.run.assert_called_once_with("memory-preview", operation)
 
+    def test_radioreference_parse_does_not_contact_the_radio(self):
+        content = {"kind": "talkgroups", "text": "Decimal,Alpha Tag,Mode\n100,Dispatch,D\n"}
+        status, _, body = self.call("/api/rr-parse", content)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["talkgroups"][0]["id"], 100)
+        self.radio.run.assert_not_called()
+
+    def test_radioreference_write_requires_matching_preview(self):
+        config = {"type": "P25S", "target": None, "name": "Local System",
+                  "sites": [{"name": "Central", "frequencies": [{"mhz": "851.0125"}]}], "talkgroups": []}
+        self.assertEqual(self.call("/api/rr-program", {"config": config})[0], 400)
+        self.radio.run.assert_not_called()
+        self.radio.run.return_value = {"name": "Local System"}
+        self.assertEqual(self.call("/api/rr-preview", {"config": config})[0], 200)
+        self.assertEqual(self.radio.run.call_args.args[0], "rr-preview")
+
     def test_export_download_and_busy_response(self):
         self.radio.run.return_value = {"systems": []}
         status, headers, body = self.call("/api/export", {})

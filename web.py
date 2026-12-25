@@ -16,6 +16,7 @@ from dmr import apply_update, get_plan, index, read_site, read_sites, read_syste
 from memory import apply_operation, prepare_operation, read_memory, selector, validate_operation
 from radio_settings import read_settings, validate_settings, write_settings
 from trunk import program_p25, validate_p25
+from rr_import import apply_import, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
 from scanner import BAUD_RATES, MODEL, ScannerError, connect, display_mhz, name, parse_csv
 
 TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
@@ -27,13 +28,15 @@ ASSETS = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/dmr.js": ("dmr.js", "text/javascript; charset=utf-8"),
     "/memory.js": ("memory.js", "text/javascript; charset=utf-8"),
+    "/rr.js": ("rr.js", "text/javascript; charset=utf-8"),
 }
 USERNAME = "scanner"
 API_PATHS = {"/api/identify", "/api/export", "/api/preview", "/api/program",
              "/api/p25-preview", "/api/p25-program", "/api/settings", "/api/settings-save",
              "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
              "/api/dmr-preview", "/api/dmr-save",
-             "/api/memory", "/api/memory-preview", "/api/memory-save"}
+             "/api/memory", "/api/memory-preview", "/api/memory-save",
+             "/api/rr-parse", "/api/rr-targets", "/api/rr-preview", "/api/rr-program"}
 
 
 class Busy(ScannerError):
@@ -57,6 +60,12 @@ class Radio:
                 with scanner.programming():
                     if action == "export":
                         return scanner.snapshot(firmware)
+                    if action == "rr-targets":
+                        return {"systems": targets(scanner)}
+                    if action == "rr-preview":
+                        return plan_import(scanner, system)
+                    if action == "rr-program":
+                        return apply_import(scanner, system, groups)
                     if action == "memory":
                         return read_memory(scanner, system)
                     if action == "memory-preview":
@@ -161,8 +170,9 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        if not 0 < length <= MAX_REQUEST:
-            self.respond_json(413, {"error": "Request must be between 1 byte and 256 KiB."})
+        max_length = 2 * 1024 * 1024 if self.path == "/api/rr-parse" else MAX_REQUEST
+        if not 0 < length <= max_length:
+            self.respond_json(413, {"error": f"Request must be between 1 byte and {max_length // 1024} KiB."})
             return
         if self.headers.get_content_type() != "application/json":
             self.respond_json(415, {"error": "Expected a JSON request."})
@@ -183,6 +193,8 @@ class Handler(BaseHTTPRequestHandler):
             message = str(error)
             if self.path in {"/api/program", "/api/p25-program"}:
                 message += " Check the scanner for a partial system before retrying."
+            if self.path == "/api/rr-program":
+                message += " Some entries may have been saved. Read the scanner again before retrying."
             if self.path == "/api/dmr-save":
                 message += " Read the site again before retrying. Some changes may have been saved."
             if self.path == "/api/settings-save":
@@ -200,6 +212,22 @@ class Handler(BaseHTTPRequestHandler):
             date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
             return snapshot, {"Content-Disposition": f'attachment; filename="bcd325p2-{date}.json"'}
 
+        if self.path == "/api/rr-parse":
+            parsers = {"sites": parse_sites, "talkgroups": parse_talkgroups}
+            kind = data.get("kind")
+            if not isinstance(kind, str) or kind not in parsers:
+                raise ValueError("Choose Sites or Talkgroups before opening the source.")
+            return parsers[kind](data.get("text")), {}
+        if self.path == "/api/rr-targets":
+            return radio.run("rr-targets"), {}
+        if self.path in {"/api/rr-preview", "/api/rr-program"}:
+            config = validate_selection(data.get("config"))
+            if self.path == "/api/rr-preview":
+                return radio.run("rr-preview", config), {}
+            expected = data.get("plan")
+            if not isinstance(expected, dict):
+                raise ValueError("Preview the RadioReference import before writing it.")
+            return radio.run("rr-program", config, expected), {}
         if self.path == "/api/memory":
             raw = data.get("selection")
             return radio.run("memory", selector(raw) if raw is not None else None), {}
@@ -217,8 +245,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/dmr-site":
             return radio.run("dmr-site", index(data.get("system"), "System index"),
                              index(data.get("site"), "Site index")), {}
-        if self.path in {"/api/dmr-preview", "/api/dmr-save",
-             "/api/memory", "/api/memory-preview", "/api/memory-save"}:
+        if self.path in {"/api/dmr-preview", "/api/dmr-save"}:
             update = validate_update(data.get("update"))
             if self.path == "/api/dmr-preview":
                 return radio.run("dmr-preview", update), {}
