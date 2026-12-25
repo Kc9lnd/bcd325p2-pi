@@ -167,3 +167,36 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 
 .rr-manual { margin-top: 12px; }
 .rr-manual summary { width: fit-content; cursor: pointer; }
+
+.live-panel { margin-bottom: 16px; }
+.live-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.live-toggle { display: flex; align-items: center; gap: 8px; margin: 0; }
+.live-toggle input { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.live-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+  margin-top: 14px;
+}
+.scanner-lcd {
+  min-height: 104px;
+  border: 1px solid #536e70;
+  border-radius: 8px;
+  padding: 12px 16px;
+  color: #ddf6d0;
+  background: #172a24;
+  font: 0.91rem/1.25 ui-monospace, monospace;
+}
+.scanner-lcd-line { white-space: pre; }
+.scanner-lcd-line[data-large="true"] { font-size: 1.18em; }
+.scanner-lcd-reverse { background: #ddf6d0; color: #172a24; }
+.scanner-lcd-underline { text-decoration: underline; }
+.scanner-indicators { margin-top: 7px; color: #b4d4ad; font-size: 0.83em; }
+.live-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.live-keys button { padding-inline: 8px; }
+#live-status:empty, #live-key-status:empty { display: none; }
+
+@media (max-width: 620px) {
+  .live-body { grid-template-columns: 1fr; }
+}

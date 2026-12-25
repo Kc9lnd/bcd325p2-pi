@@ -12,6 +12,7 @@ import sys
 
 MODEL = "BCD325P2"
 SERIAL_INSTALL = "Install Python serial support with: sudo apt install python3-serial"
+LIVE_KEYS = {"scan": "S", "hold": "H", "previous": "<", "next": ">"}
 BAUD_RATES = (4800, 9600, 19200, 38400, 57600, 115200)
 MODES = ("AUTO", "AM", "FM", "NFM", "WFM", "FMB")
 AUDIO = {"all": "0", "analog": "1", "digital": "2"}
@@ -104,6 +105,9 @@ class Scanner:
         reply = self.port.read_until(b"\r", size=4096)
         if not reply.endswith(b"\r"):
             raise ScannerError(f"{command}: no complete reply. Check USB, baud rate and scanner mode.")
+        if command == "KEY" and reply == b"OK\r":
+            self.synchronized = True
+            return ["OK"]
         try:
             prefix, *data = reply[:-1].decode("ascii").split(",")
         except UnicodeDecodeError as error:
@@ -125,6 +129,35 @@ class Scanner:
         if self.ask("MDL") != [MODEL]:
             raise ScannerError(f"Connected scanner must report model {MODEL}")
         return self.ask("VER")[0]
+
+    def live_display(self):
+        form, *fields = self.ask("STS")
+        if not re.fullmatch(r"[01]{4,8}", form):
+            raise ScannerError("STS: unexpected display format")
+
+        # The LCD text is fixed-width and can itself contain a comma.
+        row_count = len(form)
+        row_pattern = r"(.{16}),([ *_]{16}|),"
+        fixed = re.fullmatch(row_pattern * row_count + r"(.*)", ",".join(fields))
+        if fixed:
+            fields = list(fixed.groups()[:-1]) + fixed.groups()[-1].split(",")
+        rows_end = row_count * 2
+        if len(fields) < rows_end + 7 or fields[rows_end] not in ("0", "1"):
+            raise ScannerError("STS: incomplete display data")
+        rows = [
+            {"text": fields[2 * index], "style": fields[2 * index + 1], "large": size == "1"}
+            for index, size in enumerate(form)
+        ]
+        signal = fields[rows_end + 6]
+        return {
+            "rows": rows,
+            "signal": int(signal) if signal in ("0", "1", "2", "3", "4", "5") else None,
+            "receiving": fields[rows_end:rows_end + 2] == ["1", "0"],
+            "battery_low": fields[rows_end + 2] == "1",
+        }
+
+    def press_live_key(self, action):
+        self.set("KEY", LIVE_KEYS[action], "P")
 
     @contextmanager
     def programming(self):

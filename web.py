@@ -17,7 +17,7 @@ from memory import apply_operation, prepare_operation, read_memory, selector, va
 from radio_settings import read_settings, validate_settings, write_settings
 from trunk import program_p25, validate_p25
 from rr_import import apply_import, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
-from scanner import BAUD_RATES, MODEL, ScannerError, connect, display_mhz, name, parse_csv
+from scanner import BAUD_RATES, LIVE_KEYS, MODEL, ScannerError, connect, display_mhz, name, parse_csv
 
 TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
 MAX_REQUEST = 256 * 1024
@@ -31,7 +31,7 @@ ASSETS = {
     "/rr.js": ("rr.js", "text/javascript; charset=utf-8"),
 }
 USERNAME = "scanner"
-API_PATHS = {"/api/identify", "/api/export", "/api/preview", "/api/program",
+API_PATHS = {"/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
              "/api/p25-preview", "/api/p25-program", "/api/settings", "/api/settings-save",
              "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
              "/api/dmr-preview", "/api/dmr-save",
@@ -57,6 +57,11 @@ class Radio:
                 firmware = scanner.identify()
                 if action == "identify":
                     return {"model": MODEL, "firmware": firmware}
+                if action == "live-display":
+                    return scanner.live_display()
+                if action == "live-key":
+                    scanner.press_live_key(system)
+                    return {"sent": system}
                 with scanner.programming():
                     if action == "export":
                         return scanner.snapshot(firmware)
@@ -207,6 +212,13 @@ class Handler(BaseHTTPRequestHandler):
         radio = self.server.radio
         if self.path == "/api/identify":
             return radio.run("identify"), {}
+        if self.path == "/api/live-display":
+            return radio.run("live-display"), {}
+        if self.path == "/api/live-key":
+            key = data.get("key")
+            if not isinstance(key, str) or key not in LIVE_KEYS:
+                raise ValueError("Choose a scanner control shown on the page.")
+            return radio.run("live-key", key), {}
         if self.path == "/api/export":
             snapshot = radio.run("export")
             date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")

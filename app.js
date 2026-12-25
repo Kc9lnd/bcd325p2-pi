@@ -8,6 +8,7 @@ const csvText = element("csv-text");
 const preview = element("preview");
 const importStatus = element("import-status");
 let operationActive = false;
+let liveRead = null;
 let pending = null;
 
 function showStatus(target, message, error = false) {
@@ -35,6 +36,7 @@ async function run(status, progress, action) {
   for (const control of controls) control.disabled = true;
   showStatus(status, progress);
   try {
+    await liveRead;
     await action();
   } catch (error) {
     showStatus(status, error.message, true);
@@ -43,6 +45,91 @@ async function run(status, progress, action) {
     operationActive = false;
   }
 }
+
+const liveEnabled = element("live-enabled");
+const liveStatus = element("live-status");
+let liveTimer;
+let lastDisplay = "";
+
+function renderDisplay(display) {
+  const fingerprint = JSON.stringify(display);
+  if (lastDisplay === fingerprint) return;
+  lastDisplay = fingerprint;
+
+  const rows = display.rows.map(row => {
+    const line = document.createElement("div");
+    line.className = "scanner-lcd-line";
+    line.dataset.large = row.large;
+    const text = row.text || " ";
+    if (!row.style.trim()) {
+      line.textContent = text;
+      return line;
+    }
+    Array.from(text).forEach((character, index) => {
+      const cell = document.createElement("span");
+      if (row.style[index] === "*") cell.className = "scanner-lcd-reverse";
+      if (row.style[index] === "_") cell.className = "scanner-lcd-underline";
+      cell.textContent = character;
+      line.append(cell);
+    });
+    return line;
+  });
+  element("live-lines").replaceChildren(...rows);
+  const indicators = element("live-indicators");
+  indicators.textContent = [
+    display.receiving && "Receiving",
+    display.signal !== null && `Signal ${display.signal}/5`,
+    display.battery_low && "Low battery",
+  ].filter(Boolean).join(" · ");
+  indicators.hidden = !indicators.textContent;
+}
+
+function refreshDisplay() {
+  clearTimeout(liveTimer);
+  if (document.hidden || !liveEnabled.checked || liveRead) return;
+  if (operationActive) {
+    liveTimer = setTimeout(refreshDisplay, 500);
+    return;
+  }
+  liveRead = (async () => {
+    let delay = 1000;
+    try {
+      const display = await (await request("live-display")).json();
+      if (liveEnabled.checked) {
+        renderDisplay(display);
+        if (liveStatus.textContent) showStatus(liveStatus, "");
+      }
+    } catch (error) {
+      delay = 4000;
+      if (liveEnabled.checked) {
+        const message = `Display unavailable. ${error.message}`;
+        if (liveStatus.textContent !== message) showStatus(liveStatus, message, true);
+      }
+    } finally {
+      liveRead = null;
+      if (liveEnabled.checked && !document.hidden) {
+        liveTimer = setTimeout(refreshDisplay, delay);
+      }
+    }
+  })();
+}
+
+liveEnabled.addEventListener("change", () => {
+  showStatus(liveStatus, liveEnabled.checked ? "" : "Live refresh paused.");
+  refreshDisplay();
+});
+document.addEventListener("visibilitychange", refreshDisplay);
+for (const button of document.querySelectorAll("[data-live-key]")) {
+  button.addEventListener("click", async () => {
+    const status = element("live-key-status");
+    await run(status, "Sending scanner control…", async () => {
+      await request("live-key", { key: button.dataset.liveKey });
+      showStatus(status, `${button.textContent.trim()} sent.`);
+    });
+    refreshDisplay();
+  });
+}
+refreshDisplay();
 
 element("identify").addEventListener("click", () => {
   const status = element("connection-status");

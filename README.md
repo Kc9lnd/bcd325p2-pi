@@ -73,6 +73,12 @@ Names cannot contain commas. Grouping uses the exact group name in the CSV. Use 
 
 The new system is locked out while channels are being added, then unlocked on success. If a write is interrupted, inspect the scanner for a partially created system before retrying. If the scanner stays in Remote Mode after disconnecting, power-cycle it.
 
+## Scanner display and controls
+
+The panel at the top of the browser mirrors the scanner display and shows signal level when reported. Use **Scan**, **Hold / Resume**, **Previous**, and **Next** as you would use the scanner's Scan and Hold keys and scroll knob. Their effect follows the current mode on the radio.
+
+Live refresh pauses when the tab is in the background or during a programming operation. Clear **Live refresh** to leave the last screen displayed. If another service is using the serial port, pause that service before using the panel.
+
 ## Import sites and talkgroups from RadioReference
 
 Open **RadioReference import** in the browser. Go to the trunked system in the [RadioReference database](https://www.radioreference.com/db/) and download the **Sites CSV** and **Talkgroups CSV** from its download page, or copy each table with its column headers and paste it into the corresponding box. If you only need one site, choose **Enter one site by hand** and paste its frequencies.

@@ -14,10 +14,33 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.5.0</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.6.0</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
+
+    <section class="import live-panel" aria-labelledby="live-title">
+      <div class="live-header">
+        <h2 id="live-title">Scanner display and controls</h2>
+        <label class="live-toggle"><input type="checkbox" id="live-enabled" checked> Live refresh</label>
+      </div>
+      <div class="live-body">
+        <div class="scanner-lcd" aria-label="Scanner screen">
+          <div id="live-lines">Connecting…</div>
+          <div id="live-indicators" class="scanner-indicators" hidden></div>
+        </div>
+        <div>
+          <div class="live-keys" role="group" aria-label="Scanner buttons">
+            <button type="button" class="primary" data-live-key="scan">Scan</button>
+            <button type="button" data-live-key="hold">Hold / Resume</button>
+            <button type="button" data-live-key="previous">Previous</button>
+            <button type="button" data-live-key="next">Next</button>
+          </div>
+          <p id="live-status" role="status"></p>
+          <p id="live-key-status" role="status"></p>
+        </div>
+      </div>
+    </section>
 
     <section class="connection" aria-labelledby="connection-title">
       <div>

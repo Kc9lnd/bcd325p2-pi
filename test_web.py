@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 from threading import Thread
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+from test_scanner import SerialScript
+from scanner import Scanner
 from web import Busy, MAX_REQUEST, Radio, Server
 
 
@@ -126,6 +128,43 @@ class WebTests(unittest.TestCase):
         self.radio.run.return_value = {"name": "Local System"}
         self.assertEqual(self.call("/api/rr-preview", {"config": config})[0], 200)
         self.assertEqual(self.radio.run.call_args.args[0], "rr-preview")
+
+    def test_live_routes_validate_controls_and_origin(self):
+        self.assertEqual(self.call("/api/live-key", {"key": "CLR"})[0], 400)
+        self.assertEqual(self.call("/api/live-key", {"key": "scan"}, origin="http://example.invalid")[0], 403)
+        self.radio.run.assert_not_called()
+        self.radio.run.return_value = {"sent": "scan"}
+        self.assertEqual(self.call("/api/live-key", {"key": "scan"})[0], 200)
+        self.radio.run.assert_called_once_with("live-key", "scan")
+        self.radio.run.reset_mock()
+        self.radio.run.return_value = {"rows": []}
+        self.assertEqual(self.call("/api/live-display", {})[0], 200)
+        self.radio.run.assert_called_once_with("live-display")
+
+    def test_live_display_and_keys_do_not_enter_programming_mode(self):
+        scanner_id = [("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07")]
+        rows = [("HOLD", ""), ("Local, Dispatch", ""), ("TG 100", "_" * 16), ("S0:1", "")]
+        display = ",".join(["STS", "0110", *(value for label, mode in rows
+                                           for value in (label.ljust(16), mode)),
+                            "1", "0", "1", "0", "", "", "3", "RED", "2"])
+        port = SerialScript([
+            *scanner_id, ("STS", display), *scanner_id, ("KEY,H,P", "KEY,OK"),
+            *scanner_id, ("KEY,S,P", "OK"),
+            *scanner_id, ("KEY,<,P", "KEY,OK"), *scanner_id, ("KEY,>,P", "KEY,OK"),
+        ])
+        radio = Radio("/dev/ttyACM0", 115200)
+        with patch("web.connect") as connect:
+            connect.return_value.__enter__.return_value = Scanner(port)
+            result = radio.run("live-display")
+            for key in ("hold", "scan", "previous", "next"):
+                self.assertEqual(radio.run("live-key", key), {"sent": key})
+        self.assertFalse(port.exchanges)
+        self.assertEqual(result["rows"][1]["text"].strip(), "Local, Dispatch")
+        self.assertTrue(result["rows"][1]["large"])
+        self.assertEqual(result["rows"][2]["style"], "_" * 16)
+        self.assertEqual(result["signal"], 3)
+        self.assertTrue(result["receiving"])
+        self.assertTrue(result["battery_low"])
 
     def test_export_download_and_busy_response(self):
         self.radio.run.return_value = {"systems": []}
