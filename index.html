@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.7.1</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.8.0</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -56,8 +56,8 @@
           <div class="live-keys" role="group" aria-label="Scanner buttons">
             <button type="button" class="primary" data-live-key="scan">Scan</button>
             <button type="button" data-live-key="hold">Hold / Resume</button>
-            <button type="button" data-live-key="previous">Previous</button>
-            <button type="button" data-live-key="next">Next</button>
+            <button type="button" data-live-key="previous">Scroll up</button>
+            <button type="button" data-live-key="next">Scroll down</button>
           </div>
           <section class="live-keypad" aria-labelledby="live-keypad-title">
             <h3 id="live-keypad-title">Scanner keypad</h3>
@@ -65,7 +65,7 @@
               <button type="button" data-live-key="menu">Menu</button>
               <button type="button" data-live-key="function">Func</button>
               <button type="button" data-live-key="lockout">Lockout</button>
-              <button type="button" data-live-key="scroll-press">Press knob</button>
+              <button type="button" data-live-key="scroll-press">Select / Knob</button>
               <button type="button" data-live-key="light">Light</button>
             </div>
             <div class="keypad-grid" role="group" aria-label="Numeric keypad">
@@ -209,10 +209,12 @@
       </div>
 
       <div class="actions" id="mem-system-actions" hidden>
+        <button type="button" id="mem-system-settings">Edit system settings</button>
         <button type="button" id="mem-system-rename">Rename system</button>
         <button type="button" id="mem-system-delete" class="danger">Preview system deletion</button>
       </div>
       <div class="actions" id="mem-container-actions" hidden>
+        <button type="button" id="mem-container-settings">Edit site or group settings</button>
         <button type="button" id="mem-container-rename">Rename site or group</button>
         <button type="button" id="mem-container-delete" class="danger">Preview site or group deletion</button>
         <button type="button" id="mem-add-row">Add row</button>

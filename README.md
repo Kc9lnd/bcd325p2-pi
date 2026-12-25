@@ -75,11 +75,13 @@ The new system is locked out while channels are being added, then unlocked on su
 
 ## Scanner display and controls
 
-The panel at the top of the browser mirrors the scanner display and shows signal level when reported. Use **Scan**, **Hold / Resume**, **Previous**, and **Next** as you would use the scanner's Scan and Hold keys and scroll knob. Their effect follows the current mode on the radio.
+The panel at the top of the browser mirrors the scanner display and shows signal level when reported. Use **Scan**, **Hold / Resume**, **Scroll up**, and **Scroll down** as you would use the scanner's Scan and Hold keys and scroll knob. Their effect follows the current mode on the radio.
 
-Use **Scanner keypad** for **Menu**, **Func**, **Lockout**, **Press knob**, **Light**, the ten digits, **. / No**, and **Enter / Yes**. Each button sends one short press. To navigate the scanner menu, use **Previous** and **Next** to scroll, and **Enter / Yes** or **Press knob** to select.
+Use **Scanner keypad** for **Menu**, **Func**, **Lockout**, **Select / Knob**, **Light**, the ten digits, **. / No**, and **Enter / Yes**. Each button sends one short press. To navigate the scanner menu, use **Scroll up** and **Scroll down** to scroll, and **Enter / Yes** or **Select / Knob** to select.
 
 Use **Read volume** to load the slider, or use **−** and **+** to adjust the scanner volume one step. In **System / site quick key**, enter an assigned key from 0 to 99 and choose **Check**, **Turn on**, or **Turn off**. This applies to all systems and sites assigned to that key. Quick key reads and changes briefly enter programming mode. Press **Scan** afterward if needed.
+
+Under **Manage scanner memory**, select a saved P25 Standard or MotoTRBO system and choose **Edit system settings** to switch between ID Scan and ID Search. Select a site and choose **Edit site settings** to assign or clear its quick key or change its lockout. Conventional systems and saved groups also expose their quick key and lockout. For an assigned site, use the live **System / site quick key** panel to check whether its key is enabled. Preview each memory edit before saving.
 
 Live refresh pauses when the tab is in the background or during a programming operation. Clear **Live refresh** to leave the last screen displayed. If another service is using the serial port, pause that service before using the panel.
 

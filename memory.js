@@ -10,7 +10,7 @@ const memApply = element("mem-apply");
 const memFields = element("mem-fields");
 const memSectionNames = {channels: "Channel groups", sites: "Sites", talkgroups: "Talkgroup groups"};
 const memFieldNames = {name: "Name", mhz: "Frequency (MHz)", id: "Talkgroup ID",
-  modulation: "Modulation", audio: "Audio type", locked: "Locked out", priority: "Priority"};
+  quick_key: "Quick key", id_mode: "Talkgroup mode", modulation: "Modulation", audio: "Audio type", locked: "Locked out", priority: "Priority"};
 let memView = null;
 let memPending = null;
 let memDraft = null;
@@ -41,8 +41,22 @@ function memSelection(level = "container") {
 }
 
 function memSystemLabel(system) {
-  const quick = /^d+$/.test(system.quick_key) ? ` · QK ${system.quick_key}` : "";
+  const quick = /^\d+$/.test(system.quick_key) ? ` · QK ${system.quick_key}` : "";
   return `${system.name} · ${system.type_name}${quick} · index ${system.index}`;
+}
+
+function memContainerLabel(item) {
+  const quick = /^\d+$/.test(item.quick_key) ? ` · QK ${item.quick_key}` : "";
+  const locked = item.locked ? " · Locked out" : "";
+  return `${item.name}${quick}${locked} · index ${item.index}`;
+}
+
+function memDetailsLabel(details) {
+  const items = [];
+  if (details.id_mode) items.push(details.id_mode);
+  if (details.quick_key) items.push(details.quick_key === "none" ? "No quick key" : `Quick key ${details.quick_key}`);
+  if (details.locked !== undefined) items.push(details.locked ? "Locked out" : "Unlocked");
+  return items.length ? ` · ${items.join(" · ")}` : "";
 }
 
 function memWrap() {
@@ -84,7 +98,9 @@ memSystem.addEventListener("change", () => {
       memView.sections.map(section => new Option(memSectionNames[section], section)));
     memSection.disabled = false;
     element("mem-system-actions").hidden = memView.system.protected;
-    showStatus(memStatus, memView.system.protected ? "This system is read-only." : "Choose sites or groups to see their saved entries.");
+    element("mem-system-settings").hidden = !Object.keys(memView.system.details).length;
+    showStatus(memStatus, memView.system.protected ? "This system is read-only." :
+      `Loaded ${memView.system.name}${memDetailsLabel(memView.system.details)}. Choose sites or groups to browse.`);
   });
 });
 
@@ -98,10 +114,8 @@ memSection.addEventListener("change", () => {
   if (!memSection.value) return;
   run(memStatus, "Reading sites or groups…", async () => {
     memView = await (await request("memory", {selection: memSelection("section")})).json();
-    memOptions(memContainer, "Choose site or group", memView.containers.map(item => {
-      const quick = /^d+$/.test(item.quick_key) ? ` · QK ${item.quick_key}` : "";
-      return new Option(`${item.name}${quick} · index ${item.index}`, item.index);
-    }));
+    memOptions(memContainer, "Choose site or group",
+      memView.containers.map(item => new Option(memContainerLabel(item), item.index)));
     memContainer.disabled = false;
     showStatus(memStatus, memView.containers.length ? "Choose an entry to view its saved rows." : "This system has no entries in that list.");
   });
@@ -147,6 +161,9 @@ function memRenderRows() {
   }
   element("mem-rows").replaceChildren(rows);
   element("mem-add-row").hidden = !editable;
+  element("mem-container-settings").hidden = !Object.keys(container.details).length;
+  element("mem-container-settings").textContent =
+    memSection.value === "sites" ? "Edit site settings" : "Edit group settings";
   element("mem-container-actions").hidden = system.protected;
   element("mem-table-wrap").hidden = !container.rows.length;
 }
@@ -160,7 +177,7 @@ memContainer.addEventListener("change", () => {
   run(memStatus, "Reading saved rows…", async () => {
     memView = await (await request("memory", {selection: memSelection()})).json();
     memRenderRows();
-    showStatus(memStatus, `Loaded ${memView.container.name} · ${memView.container.rows.length} saved entries.`);
+    showStatus(memStatus, `Loaded ${memView.container.name}${memDetailsLabel(memView.container.details)} · ${memView.container.rows.length} saved entries.`);
   });
 });
 
@@ -169,13 +186,16 @@ function memControl(key, value) {
   const label = document.createElement("label");
   label.textContent = memFieldNames[key];
   label.htmlFor = `mem-field-${key}`;
-  const modes = {modulation: ["AUTO", "AM", "FM", "NFM", "WFM", "FMB"], audio: ["all", "analog", "digital"]};
+  const maximum = memDraft?.selection.container && memDraft.selection.section !== "sites" ? 9 : 99;
+  const modes = {modulation: ["AUTO", "AM", "FM", "NFM", "WFM", "FMB"], audio: ["all", "analog", "digital"],
+    id_mode: ["ID Scan", "ID Search"]};
+  if (key === "quick_key") modes.quick_key = ["none", ...Array.from({length: maximum + 1}, (_, i) => String(i))];
   const choices = modes[key];
   const field = document.createElement(choices ? "select" : "input");
   field.id = label.htmlFor;
   field.name = key;
   if (choices) {
-    for (const choice of choices) field.append(new Option(choice, choice));
+    for (const choice of choices) field.append(new Option(choice === "none" ? "None" : choice, choice));
     field.value = choices.includes(value) ? value : choices[0];
   } else if (typeof value === "boolean") {
     field.type = "checkbox";
@@ -227,6 +247,23 @@ function memEditRow(item) {
   memOpenEditor({action: "save-row", selection}, item ? `Edit saved entry · index ${item.index}` : "Add entry", values);
 }
 
+function memEditDetails(level) {
+  const selection = memSelection(level);
+  if (level !== "system" || memView.system.details) {
+    const current = level === "system" ? memView.system : memView.container;
+    memOpenEditor({action: "save-details", selection}, `Edit settings for ${current.name}`, current.details);
+    return;
+  }
+  run(memStatus, "Reading current system settings…", async () => {
+    const {system} = await (await request("memory", {selection})).json();
+    memView.system = system;
+    memOpenEditor({action: "save-details", selection}, `Edit settings for ${system.name}`, system.details);
+    showStatus(memStatus, "Review the system settings below.");
+  });
+}
+
+element("mem-system-settings").addEventListener("click", () => memEditDetails("system"));
+element("mem-container-settings").addEventListener("click", () => memEditDetails("container"));
 element("mem-system-rename").addEventListener("click", () => memRename("system"));
 element("mem-container-rename").addEventListener("click", () => memRename("container"));
 element("mem-add-row").addEventListener("click", () => memEditRow(null));
@@ -254,6 +291,7 @@ memEditor.addEventListener("submit", event => {
 });
 
 function memValue(value) {
+  if (value === "none") return "None";
   return typeof value === "boolean" ? (value ? "On" : "Off") : value ?? "—";
 }
 
@@ -274,8 +312,9 @@ function memRequestPreview(operation) {
       element("mem-summary").textContent = `Rename “${plan.before}” (index ${plan.index}) in ${plan.system}.`;
       appendRow(rows, ["Name", plan.before, plan.after]);
     } else {
-      element("mem-summary").textContent =
-        `${plan.index == null ? "Add to" : `Edit index ${plan.index} in`} ${plan.container} · ${plan.system}.`;
+      element("mem-summary").textContent = plan.action === "save-details"
+        ? `Edit settings for ${plan.title} · index ${plan.index}.`
+        : `${plan.index == null ? "Add to" : `Edit index ${plan.index} in`} ${plan.container} · ${plan.system}.`;
       for (const [key, value] of Object.entries(plan.after)) {
         if (plan.before?.[key] !== value) appendRow(rows, [memFieldNames[key], memValue(plan.before?.[key]), memValue(value)]);
       }
@@ -301,7 +340,11 @@ memApply.addEventListener("click", () => {
     memCloseEditor();
     const selection = payload.operation.selection;
     const message = plan.action === "delete" ? "Deletion verified on the scanner." : "Change verified on the scanner.";
-    if (!selection.container) {
+    if (plan.action === "save-details" && !selection.container) {
+      const {system} = await (await request("memory", {selection})).json();
+      memView.system = system;
+      memSystem.selectedOptions[0].textContent = memSystemLabel(system);
+    } else if (!selection.container) {
       const {systems} = await (await request("memory")).json();
       memOptions(memSystem, "Choose system", systems.map(system => new Option(memSystemLabel(system), system.index)));
       memOptions(memSection, "Choose what to browse", []);
@@ -313,12 +356,14 @@ memApply.addEventListener("click", () => {
       const next = {system: selection.system, section: selection.section};
       memView = await (await request("memory", {selection: next})).json();
       memOptions(memContainer, "Choose site or group",
-        memView.containers.map(item => new Option(`${item.name} · index ${item.index}`, item.index)));
+        memView.containers.map(item => new Option(memContainerLabel(item), item.index)));
       element("mem-container-actions").hidden = true;
       element("mem-table-wrap").hidden = true;
     } else {
       const next = memSelection();
       memView = await (await request("memory", {selection: next})).json();
+      const saved = memView.containers.find(item => item.index === next.container);
+      if (saved) memContainer.selectedOptions[0].textContent = memContainerLabel(saved);
       memRenderRows();
     }
     showStatus(memStatus, `${message} Press Scan on the radio to resume.`);

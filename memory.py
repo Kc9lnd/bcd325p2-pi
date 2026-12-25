@@ -117,6 +117,87 @@ def is_hex(radio, selected, kind):
     return kind == "talkgroup" and radio.ask("TRN", selected["system"], minimum=TRN_FIELD_COUNT)[24] == "1"
 
 
+# Reply positions and SET argument counts (excluding the memory index).
+DETAIL_FIELDS = {
+    "SIN": (21, {"quick_key": (2, 99), "locked": (4, None)}),
+    "SIF": (20, {"quick_key": (2, 99), "locked": (4, None)}),
+    "GIN": (7, {"quick_key": (2, 9), "locked": (3, None)}),
+    "TRN": (25, {"id_mode": (0, None)}),
+}
+
+
+def read_details(command, record):
+    result = {}
+    for field, (position, maximum) in DETAIL_FIELDS[command][1].items():
+        raw = record[position].strip()
+        if field == "quick_key":
+            if raw == ".":
+                result[field] = "none"
+            elif re.fullmatch(r"[0-9]{1,2}", raw) and int(raw) <= maximum:
+                result[field] = str(int(raw))
+        elif raw in ("0", "1"):
+            result[field] = ("ID Search" if raw == "1" else "ID Scan") if field == "id_mode" else raw == "1"
+    return result
+
+
+def details_target(radio, selected, system_record):
+    system = selected["system"]
+    if "container" in selected:
+        key, record, _ = get_item(containers(radio, system, system_record, selected["section"]),
+                                  selected["container"], "group or site")
+        command = CONTAINERS[system_record[0]][selected["section"]][0]
+        return command, key, record
+    if system_record[0] == "CNV":
+        return "SIN", system, system_record
+    return "TRN", system, radio.ask("TRN", system, minimum=TRN_FIELD_COUNT)
+
+
+def prepare_details(radio, selected, record, values):
+    if "row" in selected:
+        raise ValueError("Choose a saved system, site, or group")
+    command, key, current = details_target(radio, selected, record)
+    before = read_details(command, current)
+    fields(values, "Settings", (), before)
+    after = {}
+    for field, value in values.items():
+        if field == "quick_key":
+            maximum = DETAIL_FIELDS[command][1][field][1]
+            if value != "none" and (not isinstance(value, str) or
+                                    not re.fullmatch(r"[0-9]{1,2}", value) or int(value) > maximum):
+                raise ValueError(f"Choose a quick key from 0 to {maximum} or None")
+            value = "none" if value == "none" else str(int(value))
+        elif field == "locked":
+            value = checked_boolean(value)
+        elif value not in ("ID Scan", "ID Search"):
+            raise ValueError("Choose ID Scan or ID Search")
+        if value != before[field]:
+            after[field] = value
+    if not after:
+        raise ValueError("Change at least one setting")
+    return {"action": "save-details", "command": command, "index": key, "system": record[1],
+            "title": current[1] if "container" in selected else record[1],
+            "before": {field: before[field] for field in after}, "after": after,
+            "signature": content_signature([selected, record[:2], current])}
+
+
+def save_details(radio, plan):
+    command, key = plan["command"], plan["index"]
+    count, positions = DETAIL_FIELDS[command]
+    args = [""] * count
+    for field, value in plan["after"].items():
+        position = positions[field][0] - (command != "TRN")
+        if field == "quick_key":
+            args[position] = "." if value == "none" else value
+        elif field == "id_mode":
+            args[position] = int(value == "ID Search")
+        else:
+            args[position] = int(value)
+    radio.set(command, key, *args)
+    actual = read_details(command, radio.ask(command, key, minimum=5 if command != "TRN" else 1))
+    if any(actual.get(field) != value for field, value in plan["after"].items()):
+        raise ScannerError("The scanner returned different settings after saving. Reload the selection.")
+
+
 def read_memory(radio, selected=None):
     if selected is None:
         return {"systems": [system_summary(key, data) for key, data in get_systems(radio)]}
@@ -124,16 +205,20 @@ def read_memory(radio, selected=None):
     data = get_system(radio, system)
     result = {"system": system_summary(system, data), "sections": list(CONTAINERS[data[0]])}
     if "section" not in selected:
+        command, _, detail_record = details_target(radio, selected, data)
+        result["system"]["details"] = read_details(command, detail_record)
         return result
     section = selected["section"]
     choices = list(containers(radio, system, data, section))
-    result["containers"] = [{"index": key, "name": item[1], "quick_key": item[2]}
+    result["containers"] = [{"index": key, "name": item[1], "quick_key": item[2],
+                             "locked": read_details(CONTAINERS[data[0]][section][0], item).get("locked")}
                             for key, item, _ in choices]
     if "container" not in selected:
         return result
     key, container, kind = get_item(choices, selected["container"], "group or site")
     hex_ids = is_hex(radio, selected, kind)
     result["container"] = {"index": key, "name": container[1], "kind": kind,
+                           "details": read_details(CONTAINERS[data[0]][section][0], container),
                            "rows": [row_summary(row, info, kind, hex_ids=hex_ids)
                                     for row, info in get_rows(radio, system, key, container, kind)]}
     return result
@@ -182,7 +267,7 @@ def delete_plan(radio, selected, record):
 
 def validate_operation(data):
     fields(data, "Operation", ("action", "selection"), ("values",))
-    if data["action"] not in ("delete", "rename", "save-row"):
+    if data["action"] not in ("delete", "rename", "save-row", "save-details"):
         raise ValueError("Unknown memory operation")
     result = {"action": data["action"], "selection": selector(data["selection"])}
     if result["action"] != "delete":
@@ -203,6 +288,8 @@ def prepare_operation(radio, operation):
     action = operation["action"]
     if action == "delete":
         return delete_plan(radio, selected, record)
+    if action == "save-details":
+        return prepare_details(radio, selected, record, operation["values"])
     if action == "rename":
         fields(operation["values"], "Rename", ("name",), ())
         new_name = checked_name(operation["values"]["name"])
@@ -316,6 +403,8 @@ def apply_operation(radio, operation, expected):
         radio.set(command, plan["index"], plan["after"], *[""] * (count - 2))
         if radio.ask(command, plan["index"], minimum=2)[1].strip() != plan["after"]:
             raise ScannerError("The scanner returned a different name after saving")
+    elif plan["action"] == "save-details":
+        save_details(radio, plan)
     else:
         save_row(radio, plan)
     return {"action": plan["action"], "title": plan.get("title") or plan.get("container") or plan["after"]}

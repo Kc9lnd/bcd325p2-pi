@@ -110,5 +110,49 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(apply_operation(radio, operation, plan)["action"], "save-row")
 
 
+    def test_p25_id_search_changes_only_trunk_mode(self):
+        trunk = ",".join(["TRN", "0", *[""] * 28])
+        wire = ",".join(["TRN", "1", "1", *[""] * 24])
+        radio = self.use_radio([
+            ("TRN,1", trunk), ("TRN,1", trunk), ("TRN,1", trunk),
+            (wire, "TRN,OK"), ("TRN,1", trunk.replace("TRN,0", "TRN,1")),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("P25S", "MARRS"))])
+        selection = {"system": 1}
+        self.assertEqual(read_memory(radio, selection)["system"]["details"], {"id_mode": "ID Scan"})
+        operation = validate_operation({"action": "save-details", "selection": selection,
+                                        "values": {"id_mode": "ID Search"}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["before"], {"id_mode": "ID Scan"})
+        self.assertEqual(apply_operation(radio, operation, plan)["title"], "MARRS")
+
+    def test_site_changes_saved_quick_key_and_lockout_without_rewriting_settings(self):
+        before = site_reply(channel="0").replace("North,.,0,0", "North,.,0,1")
+        after = before.replace("North,.,0,1", "North,10,0,0")
+        wire = ",".join(["SIF", "2", "", "10", "", "0", *[""] * 16])
+        radio = self.use_radio([
+            ("SIF,2", before), ("SIF,2", before), ("SIF,2", before),
+            (wire, "SIF,OK"), ("SIF,2", after),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("TRBO", "DMR"))])
+        selection = {"system": 1, "section": "sites", "container": 2}
+        result = read_memory(radio, selection)
+        self.assertTrue(result["containers"][0]["locked"])
+        self.assertEqual(result["container"]["details"], {"quick_key": "none", "locked": True})
+        operation = validate_operation({"action": "save-details", "selection": selection,
+                                        "values": {"quick_key": "10", "locked": False}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(apply_operation(radio, operation, plan)["title"], "North")
+
+    def test_group_quick_keys_above_nine_are_rejected(self):
+        radio = self.use_radio([("GIN,2", "GIN,C,Weather,.,0,0,0,1,3,3,1")])
+        radio.systems = Mock(return_value=[(1, system_record("CNV", "Weather"))])
+        operation = validate_operation({"action": "save-details",
+                                        "selection": {"system": 1, "section": "channels", "container": 2},
+                                        "values": {"quick_key": "10"}})
+        with self.assertRaisesRegex(ValueError, "0 to 9"):
+            prepare_operation(radio, operation)
+
+
 if __name__ == "__main__":
     unittest.main()
