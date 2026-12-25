@@ -6,6 +6,7 @@ import csv
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -279,6 +280,34 @@ class Scanner:
             raise ScannerError(f"Channel {channel.label!r} readback differs: {actual!r}")
 
 
+def serial_ports():
+    try:
+        from serial.tools import list_ports
+    except ImportError as error:
+        raise ScannerError(SERIAL_INSTALL) from error
+    return sorted(list_ports.comports())
+
+
+def find_scanner_port():
+    model_label = re.compile(r"(?<![A-Z0-9])BCD[ _-]*325[ _-]*P2(?![A-Z0-9])", re.I)
+    devices = {}
+    for port in serial_ports():
+        labels = (port.product, port.description, port.interface, port.hwid)
+        if any(model_label.search(label) for label in labels if label):
+            devices[os.path.realpath(port.device)] = port.device
+    # Prefer the persistent USB name when available, avoiding duplicate aliases.
+    for path in sorted(Path("/dev/serial/by-id").glob("usb-*")):
+        if path.is_symlink() and path.exists() and model_label.search(path.name):
+            devices[os.path.realpath(path)] = str(path)
+    if not devices:
+        raise ScannerError(f"No {MODEL} USB port found. Connect and turn on the scanner, "
+                           "or use --port to select its device explicitly.")
+    if len(devices) > 1:
+        raise ScannerError(f"More than one {MODEL} USB port found. Use --port to select one: "
+                           + ", ".join(sorted(devices.values())))
+    return next(iter(devices.values()))
+
+
 @contextmanager
 def connect(device, baud):
     try:
@@ -292,7 +321,7 @@ def connect(device, baud):
 
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", help="scanner USB serial device")
+    parser.add_argument("--port", help="scanner USB serial device (default: auto-detect)")
     parser.add_argument("--baud", type=int, choices=BAUD_RATES, default=115200)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("ports", help="list USB serial ports")
@@ -322,20 +351,13 @@ def main(argv=None):
                 return 0
 
         if args.command == "ports":
-            try:
-                from serial.tools import list_ports
-            except ImportError as error:
-                raise ScannerError(SERIAL_INSTALL) from error
-            ports = sorted(list_ports.comports())
+            ports = serial_ports()
             for port in ports:
                 print(f"{port.device}  {port.description}  [{port.hwid}]")
             if not ports:
                 print("No serial ports found.")
             return 0
-        if not args.port:
-            parser.error("--port is required for this operation. Run the ports command first.")
-
-        with connect(args.port, args.baud) as scanner:
+        with connect(args.port or find_scanner_port(), args.baud) as scanner:
             firmware = scanner.identify()
             if args.command == "identify":
                 print(f"{MODEL} — {firmware}")

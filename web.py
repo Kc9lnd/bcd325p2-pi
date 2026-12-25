@@ -3,6 +3,7 @@
 import argparse
 import base64
 import csv
+import errno
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -17,7 +18,8 @@ from memory import apply_operation, prepare_operation, read_memory, selector, va
 from radio_settings import read_settings, validate_settings, write_settings
 from trunk import program_p25, validate_p25
 from rr_import import apply_import, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
-from scanner import BAUD_RATES, LIVE_KEYS, MODEL, ScannerError, connect, display_mhz, name, parse_csv
+from scanner import (BAUD_RATES, LIVE_KEYS, MODEL, ScannerError, connect, display_mhz,
+                     find_scanner_port, name, parse_csv)
 
 TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
 MAX_REQUEST = 256 * 1024
@@ -53,12 +55,14 @@ class Radio:
         if not self.lock.acquire(blocking=False):
             raise Busy("The scanner is busy. Wait for the current operation to finish.")
         try:
-            with connect(self.device, self.baud) as scanner:
+            device = self.device or find_scanner_port()
+            with connect(device, self.baud) as scanner:
                 firmware = scanner.identify()
-                if action == "identify":
-                    return {"model": MODEL, "firmware": firmware}
-                if action == "live-display":
-                    return scanner.live_display()
+                if action in ("identify", "live-display"):
+                    info = {"model": MODEL, "firmware": firmware, "port": device, "baud": self.baud}
+                    if action == "identify":
+                        return info
+                    return {**scanner.live_display(), "connection": info}
                 if action == "live-key":
                     scanner.press_live_key(system)
                     return {"sent": system}
@@ -96,6 +100,11 @@ class Radio:
                         return {"system": system["name"], "index": index}
                     index = scanner.import_system(system, groups)
                 return {"system": system, "index": index}
+        except OSError as error:
+            if error.errno in (errno.EAGAIN, errno.EBUSY):
+                raise Busy("The USB port is busy. Close the other scanner app or pause the "
+                           "MBNet collector, then try again.") from error
+            raise
         finally:
             self.lock.release()
 
@@ -292,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", required=True, help="Pi USB serial device, for example /dev/ttyACM0")
+    parser.add_argument("--port", help="Pi USB serial device (default: auto-detect)")
     parser.add_argument("--baud", type=int, choices=BAUD_RATES, default=115200)
     parser.add_argument("--bind", default="127.0.0.1", type=ipaddress.IPv4Address,
                         help="127.0.0.1 or the Pi's Tailscale IPv4 address")
@@ -305,6 +314,7 @@ def main():
     try:
         with Server((str(args.bind), args.http_port), Radio(args.port, args.baud), password) as server:
             print(f"Open http://{args.bind}:{args.http_port}\n"
+                  f"USB port: {args.port or 'automatic detection'}\n"
                   f"Username: {USERNAME}\nPassword: {password}", flush=True)
             try:
                 server.serve_forever()

@@ -1,13 +1,16 @@
 import base64
 from http.client import HTTPConnection
 import json
+import errno
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Thread
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 from test_scanner import SerialScript
-from scanner import Scanner
+from scanner import Scanner, ScannerError, find_scanner_port
 from web import Busy, MAX_REQUEST, Radio, Server
 
 
@@ -165,6 +168,50 @@ class WebTests(unittest.TestCase):
         self.assertEqual(result["signal"], 3)
         self.assertTrue(result["receiving"])
         self.assertTrue(result["battery_low"])
+
+    def test_usb_detection_uses_metadata_and_prefers_stable_alias(self):
+        def device(path, model):
+            return SimpleNamespace(device=str(path), product=model,
+                                   description=None, interface=None, hwid=None)
+
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            serial = directory / "ttyACM0"
+            serial.touch()
+            alias = directory / "usb-UNIDEN_AMERICA_CORP._BCD325P2_Serial_Port-if00"
+            alias.symlink_to(serial)
+            unrelated = device(directory / "ttyACM1", "BCD436HP")
+            match = device(serial, "BCD325P2 Serial Port")
+            with patch("scanner.serial_ports", return_value=[unrelated, match]) as ports:
+                with patch.object(Path, "glob", return_value=[alias]):
+                    self.assertEqual(find_scanner_port(), str(alias))
+                    ports.return_value = [unrelated]
+                    self.assertEqual(find_scanner_port(), str(alias))
+                with patch.object(Path, "glob", return_value=[]):
+                    with self.assertRaisesRegex(ScannerError, "No BCD325P2"):
+                        find_scanner_port()
+                    ports.return_value = [match, device(directory / "ttyACM2", "BCD325P2")]
+                    with self.assertRaisesRegex(ScannerError, "More than one BCD325P2"):
+                        find_scanner_port()
+
+    def test_web_reports_detected_usb_port_and_rediscovers_after_reconnect(self):
+        with patch("web.find_scanner_port", side_effect=["/dev/ttyACM0", "/dev/ttyACM2"]) as detect:
+            with patch("web.connect") as connect:
+                scanner = connect.return_value.__enter__.return_value
+                scanner.identify.return_value = "Version 1.11.07"
+                scanner.live_display.return_value = {"rows": []}
+                radio = Radio(None, 115200)
+                self.assertEqual(radio.run("identify")["port"], "/dev/ttyACM0")
+                info = radio.run("live-display")["connection"]
+                self.assertEqual(info, {"port": "/dev/ttyACM2", "model": "BCD325P2",
+                                        "firmware": "Version 1.11.07", "baud": 115200})
+                connect.assert_called_with("/dev/ttyACM2", 115200)
+                radio = Radio("/dev/ttyACM7", 115200)
+                self.assertEqual(radio.run("identify")["port"], "/dev/ttyACM7")
+                self.assertEqual(detect.call_count, 2)
+                connect.side_effect = OSError(errno.EAGAIN, "USB lock")
+                with self.assertRaisesRegex(Busy, "USB port is busy"):
+                    radio.run("identify")
 
     def test_export_download_and_busy_response(self):
         self.radio.run.return_value = {"systems": []}

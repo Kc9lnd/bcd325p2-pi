@@ -21,29 +21,29 @@ Turn on the BCD325P2 and connect it with a USB data cable. Leave the scanner on 
 
 ```sh
 python3 scanner.py ports
-python3 scanner.py --port /dev/ttyACM0 identify
+python3 scanner.py identify
 ```
 
-Replace `/dev/ttyACM0` in the examples with the reported device. The connection test reads the model and firmware. If the port reports permission denied, check its owner and group with `ls -l /dev/ttyACM0`. If the group is `dialout`, run `sudo usermod -aG dialout "$USER"` and start a new login session. If the scanner does not reply, check the USB data cable, close any program using the port, and try the applicable `--baud` before the subcommand. The default is 115200.
+Automatic detection looks for the BCD325P2 USB device. To choose a device manually, add `--port /dev/ttyACM0` before the scanner subcommand and substitute the device shown by `ports`. The connection test reads the model and firmware. If the port reports permission denied, check its owner and group with `ls -l /dev/ttyACM0`. If the group is `dialout`, run `sudo usermod -aG dialout "$USER"` and start a new login session. If the scanner does not reply, check the USB data cable, close any program using the port, and try the applicable `--baud` before the subcommand. The default is 115200.
 
 ## Open the web app from your iPad
 
-On the Pi, choose its Tailscale IPv4 address as the listening address. Replace `/dev/ttyACM0` if your scanner uses a different serial device.
+Start the programmer from its project directory on the Pi. It finds the BCD325P2 USB port automatically and shows the detected device, serial speed, model, and firmware on the page. Use the Pi’s Tailscale IPv4 address for iPad access.
 
 ```sh
-python3 web.py --port /dev/ttyACM0 --bind "$(tailscale ip -4)"
+python3 web.py --bind "$(tailscale ip -4)"
 ```
 
 Keep that terminal running. The app version appears next to BCD325P2 in the page header, and the radio firmware version appears after **Check scanner**. On your iPad, connect to Tailscale, open the exact HTTP address printed by the Pi in Safari, and enter the displayed username (`scanner`) and password. The password changes each time you start the server. The app accepts requests at the printed address. Use it on your private Tailscale network without forwarding the port publicly.
 
 Select **Check scanner** first. **Export channels** downloads a JSON snapshot. To add channels, open a CSV from Files, paste CSV text, or select **Load example CSV**. Enter a new system name and select **Preview channels**. Review the rows, then choose **Write new system to scanner** and confirm.
 
-If you use a browser directly on the Pi, omit `--bind` and open `http://127.0.0.1:8765`. Use Ctrl+C in the terminal to stop the web app. Press Scan on the radio after an export or import to resume scanning.
+For local access on the Pi, run `python3 web.py` and open `http://127.0.0.1:8765`. To choose the USB device manually, add `--port /dev/ttyACM0` with the appropriate device path. Use Ctrl+C in the terminal to stop the web app. Press Scan on the radio after an export or import to resume scanning.
 
 ## Export existing conventional memory from the terminal
 
 ```sh
-python3 scanner.py --port /dev/ttyACM0 export scanner-snapshot.json
+python3 scanner.py export scanner-snapshot.json
 ```
 
 Use a new filename for each snapshot. Some protected scanner entries are returned with blank fields. Export briefly pauses scanning. Press Scan to resume after the scanner leaves Remote Mode.
@@ -56,7 +56,7 @@ The included CSV contains two NOAA Weather Radio frequencies. Which ones you can
 cp example-channels.csv channels.csv
 nano channels.csv
 python3 scanner.py import-csv channels.csv --system "Pi Test"
-python3 scanner.py --port /dev/ttyACM0 import-csv channels.csv --system "Pi Test" --write
+python3 scanner.py import-csv channels.csv --system "Pi Test" --write
 ```
 
 The third command previews the entire import offline. The fourth adds a new system and reads each channel back. Use a new system name for each import. The programmer refuses to reuse an existing name and issues no memory-clear or delete commands. System and group quick keys default to unassigned.

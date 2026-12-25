@@ -51,6 +51,18 @@ const liveStatus = element("live-status");
 let liveTimer;
 let lastDisplay = "";
 
+function showConnection(scanner) {
+  const status = element("connection-status");
+  const message = `${scanner.model} connected · ${scanner.firmware}`;
+  if (status.textContent !== message || status.dataset.tone === "error") {
+    showStatus(status, message);
+  }
+  const details = element("connection-device");
+  const device = `${scanner.port} · ${scanner.baud.toLocaleString()} baud`;
+  if (details.textContent !== device) details.textContent = device;
+  details.hidden = false;
+}
+
 function renderDisplay(display) {
   const fingerprint = JSON.stringify(display);
   if (lastDisplay === fingerprint) return;
@@ -96,6 +108,7 @@ function refreshDisplay() {
     try {
       const display = await (await request("live-display")).json();
       if (liveEnabled.checked) {
+        showConnection(display.connection);
         renderDisplay(display);
         if (liveStatus.textContent) showStatus(liveStatus, "");
       }
@@ -133,9 +146,10 @@ refreshDisplay();
 
 element("identify").addEventListener("click", () => {
   const status = element("connection-status");
+  element("connection-device").hidden = true;
   run(status, "Checking USB connection…", async () => {
     const scanner = await (await request("identify")).json();
-    showStatus(status, `${scanner.model} connected · ${scanner.firmware}`);
+    showConnection(scanner);
   });
 });
 
