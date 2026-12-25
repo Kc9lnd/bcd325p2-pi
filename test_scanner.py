@@ -1,0 +1,103 @@
+from collections import deque
+from contextlib import redirect_stderr
+import io
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from scanner import Channel, Rejected, Scanner, ScannerError, frequency, load_csv
+
+
+class SerialScript:
+    def __init__(self, exchanges):
+        self.exchanges = deque(exchanges)
+        self.reply = None
+
+    def write(self, request):
+        expected, reply = self.exchanges.popleft()
+        if request != expected.encode("ascii") + b"\r":
+            raise AssertionError(f"Expected {expected!r}, sent {request!r}")
+        self.reply = reply.encode("ascii") + b"\r" if reply is not None else b""
+        return len(request)
+
+    def read_until(self, delimiter, size):
+        assert delimiter == b"\r"
+        return self.reply
+
+
+SYSTEM = "SIN,CNV,Existing,.,0,0,2,,,,,,0,0,2,2,1"
+GROUP = "GIN,C,Weather,.,0,0,0,1,3,4,1"
+CHANNEL = "CIN,Weather,01625500,FM,0,0,0,0,0,0,0,0,4,1,2,,1"
+STAGED = "SIN,1,Pi Test,.,,1,,,,,,,,,,,,,,,,,"
+ENABLED = "SIN,1,Pi Test,.,,0,,,,,,,,,,,,,,,,,"
+
+
+class ScannerTests(unittest.TestCase):
+    def radio(self, exchanges):
+        port = SerialScript(exchanges)
+        self.addCleanup(lambda: self.assertFalse(port.exchanges))
+        return Scanner(port)
+
+    def test_snapshot_follows_channel_chain(self):
+        radio = self.radio([
+            ("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.00.00"),
+            ("PRG", "PRG,OK"), ("SCT", "SCT,1"), ("SIH", "SIH,1"), ("SIT", "SIT,1"),
+            ("SIN,1", SYSTEM), ("GIN,2", GROUP), ("CIN,3", CHANNEL),
+            ("CIN,4", CHANNEL.replace("01625500", "01624000").replace(",0,4,1,2", ",3,0,1,2")),
+            ("EPG", "EPG,OK"),
+        ])
+        firmware = radio.identify()
+        with radio.programming():
+            snapshot = radio.snapshot(firmware)
+        channels = snapshot["systems"][0]["groups"][0]["channels"]
+        self.assertEqual([ch["frequency_mhz"] for ch in channels], ["162.5500", "162.4000"])
+
+    def test_import_verifies_the_channel_before_enabling_system(self):
+        radio = self.radio([
+            ("PRG", "PRG,OK"), ("SCT", "SCT,0"), ("CSY,CNV,0", "CSY,1"),
+            (STAGED, "SIN,OK"), ("AGC,1", "AGC,2"), ("GIN,2,Weather,.,0,,,,0", "GIN,OK"),
+            ("ACC,2", "ACC,3"), ("CIN,3,Weather,01625500,FM,,0,0,0,0,0,0,,1,,,,,", "CIN,OK"),
+            ("CIN,3", CHANNEL), (ENABLED, "SIN,OK"), ("EPG", "EPG,OK"),
+        ])
+        with radio.programming():
+            result = radio.import_system("Pi Test", {"Weather": [Channel("Weather", "01625500", "FM", "analog")]})
+        self.assertEqual(result, "1")
+
+    def test_rejected_import_leaves_program_mode_without_enabling_system(self):
+        radio = self.radio([
+            ("PRG", "PRG,OK"), ("SCT", "SCT,0"), ("CSY,CNV,0", "CSY,1"),
+            (STAGED, "SIN,OK"), ("AGC,1", "AGC,NG"), ("EPG", "EPG,OK"),
+        ])
+        with redirect_stderr(io.StringIO()), self.assertRaises(Rejected), radio.programming():
+            radio.import_system("Pi Test", {"Weather": []})
+
+    def test_existing_system_never_triggers_a_write(self):
+        radio = self.radio([
+            ("PRG", "PRG,OK"), ("SCT", "SCT,1"), ("SIH", "SIH,1"), ("SIT", "SIT,1"),
+            ("SIN,1", SYSTEM), ("EPG", "EPG,OK"),
+        ])
+        with self.assertRaisesRegex(ScannerError, "already exists"), radio.programming():
+            radio.import_system("existing", {"Weather": []})
+
+    def test_timeout_does_not_send_further_commands(self):
+        radio = self.radio([("PRG", "PRG,OK"), ("SCT", None)])
+        with redirect_stderr(io.StringIO()), self.assertRaises(ScannerError), radio.programming():
+            radio.systems()
+
+    def test_csv_reports_bad_rows_before_opening_the_scanner(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "test.csv"
+            path.write_text("group,name,frequency_mhz\nTest,Invalid,162.55001\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "CSV line 2"):
+                load_csv(path)
+
+    def test_frequency_precision(self):
+        self.assertEqual(frequency("162.55000"), "01625500")
+        with self.assertRaises(ValueError):
+            frequency("162.55001")
+        with self.assertRaises(ValueError):
+            frequency("600")
+
+
+if __name__ == "__main__":
+    unittest.main()

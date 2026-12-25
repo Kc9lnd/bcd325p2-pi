@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>BCD325P2 Programmer</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <p class="model">Uniden BCD325P2</p>
+      <h1>Scanner programmer</h1>
+      <p>Manage conventional channels on the scanner connected to your Raspberry Pi.</p>
+    </header>
+
+    <section class="connection" aria-labelledby="connection-title">
+      <div>
+        <h2 id="connection-title">USB connection</h2>
+        <p id="connection-status" role="status">Check the scanner before programming.</p>
+      </div>
+      <button type="button" id="identify">Check scanner</button>
+    </section>
+
+    <div class="workspace">
+      <section class="import" aria-labelledby="import-title">
+        <h2 id="import-title">Add a conventional system</h2>
+        <p>Choose your channel list and review it before writing to the scanner.</p>
+        <form id="import-form">
+          <label for="system">System name</label>
+          <input id="system" name="system" type="text" maxlength="16" placeholder="e.g. Local Weather" required>
+          <small>Up to 16 characters. Use a new name for each system.</small>
+          <label for="channels">Channel list (CSV)</label>
+          <input id="channels" name="channels" type="file" accept=".csv,text/csv" required>
+          <div class="actions">
+            <button class="primary" type="submit" id="preview-button">Preview channels</button>
+            <a href="/example-channels.csv" download>Download example CSV</a>
+          </div>
+        </form>
+        <p class="feedback" id="import-status" role="status"></p>
+        <section class="preview" id="preview" hidden aria-labelledby="preview-title">
+          <h3 id="preview-title">Channel preview</h3>
+          <p id="preview-count"></p>
+          <div class="table-scroll" tabindex="0" aria-label="Channel preview table">
+            <table>
+              <thead><tr>
+                <th scope="col">Group</th><th scope="col">Channel</th>
+                <th scope="col">MHz</th><th scope="col">Mode</th><th scope="col">Audio</th>
+              </tr></thead>
+              <tbody id="preview-rows"></tbody>
+            </table>
+          </div>
+          <button class="primary" id="program" type="button">Write new system to scanner</button>
+        </section>
+      </section>
+
+      <aside class="export" aria-labelledby="export-title">
+        <h2 id="export-title">Scanner memory</h2>
+        <p>Download a JSON snapshot of the scanner’s conventional systems, groups, and channels.</p>
+        <button type="button" id="export">Export channels</button>
+        <p class="feedback" id="export-status" role="status"></p>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

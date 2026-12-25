@@ -1,0 +1,89 @@
+import base64
+from http.client import HTTPConnection
+import json
+from threading import Thread
+import unittest
+from unittest.mock import Mock
+
+from web import Busy, MAX_REQUEST, Radio, Server
+
+
+class WebTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.radio = Mock(spec=Radio)
+        cls.server = Server(("127.0.0.1", 0), cls.radio, "test-password")
+        cls.host, cls.port = cls.server.server_address
+        cls.thread = Thread(target=cls.server.serve_forever)
+        cls.thread.start()
+        cls.address = f"{cls.host}:{cls.port}"
+        cls.credentials = "Basic " + base64.b64encode(b"scanner:test-password").decode("ascii")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.thread.join()
+        cls.server.server_close()
+
+    def setUp(self):
+        self.radio.run.reset_mock(side_effect=True, return_value=True)
+
+    def call(self, path, body=None, *, origin=None, authorized=True, host=None):
+        connection = HTTPConnection(self.host, self.port, timeout=3)
+        self.addCleanup(connection.close)
+        headers = {"Host": host or self.address}
+        if authorized:
+            headers["Authorization"] = self.credentials
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            headers["Origin"] = origin or f"http://{self.address}"
+        connection.request("GET" if body is None else "POST", path,
+                           None if body is None else json.dumps(body), headers)
+        response = connection.getresponse()
+        return response.status, dict(response.getheaders()), response.read()
+
+    def test_ui_requires_password(self):
+        status, headers, _ = self.call("/", authorized=False)
+        self.assertEqual(status, 401)
+        self.assertIn("Basic", headers["WWW-Authenticate"])
+        self.assertEqual(self.call("/")[0], 200)
+
+    def test_foreign_origin_and_host_cannot_program(self):
+        self.assertEqual(self.call("/api/program", {}, origin="http://example.invalid")[0], 403)
+        self.assertEqual(self.call("/api/program", {}, host="example.invalid")[0], 400)
+        self.radio.run.assert_not_called()
+
+    def test_preview_is_offline_and_program_revalidates(self):
+        request = {"system": "Weather", "csv": "group,name,frequency_mhz\nLocal,NOAA,162.5500\n"}
+        status, _, body = self.call("/api/preview", request)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["channels"][0]["mhz"], "162.5500")
+        self.radio.run.assert_not_called()
+        self.assertEqual(self.call("/api/program", dict(request, csv="invalid"))[0], 400)
+        self.radio.run.assert_not_called()
+        self.radio.run.return_value = {"index": "7", "system": "Weather"}
+        self.assertEqual(self.call("/api/program", request)[0], 200)
+        action, system, groups = self.radio.run.call_args.args
+        self.assertEqual((action, system, groups["Local"][0].frequency), ("program", "Weather", "01625500"))
+
+    def test_export_download_and_busy_response(self):
+        self.radio.run.return_value = {"systems": []}
+        status, headers, body = self.call("/api/export", {})
+        self.assertEqual(status, 200)
+        self.assertIn('attachment; filename="bcd325p2-', headers["Content-Disposition"])
+        self.assertEqual(json.loads(body), {"systems": []})
+        self.radio.run.side_effect = Busy("Scanner is busy")
+        self.assertEqual(self.call("/api/identify", {})[0], 409)
+
+    def test_oversized_request_stops_before_radio_access(self):
+        self.assertEqual(self.call("/api/program", {"csv": "x" * MAX_REQUEST})[0], 413)
+        self.radio.run.assert_not_called()
+
+    def test_radio_lock_prevents_overlapping_operations(self):
+        radio = Radio("/dev/ttyACM0", 115200)
+        with radio.lock, self.assertRaises(Busy):
+            radio.run("identify")
+
+
+if __name__ == "__main__":
+    unittest.main()

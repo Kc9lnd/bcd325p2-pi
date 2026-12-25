@@ -1,0 +1,3 @@
+group,name,frequency_mhz,modulation,audio_type
+Weather,NOAA 162.550,162.5500,FM,analog
+Weather,NOAA 162.400,162.4000,FM,analog

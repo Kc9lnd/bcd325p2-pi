@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Serve the BCD325P2 programmer on the Pi's loopback or Tailscale IPv4 address."""
+import argparse
+import base64
+import csv
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import ipaddress
+import json
+from pathlib import Path
+import secrets
+import threading
+
+from scanner import BAUD_RATES, MODEL, ScannerError, connect, display_mhz, name, parse_csv
+
+TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
+MAX_REQUEST = 256 * 1024
+PROJECT_ROOT = Path(__file__).resolve().parent
+ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+}
+USERNAME = "scanner"
+
+
+class Busy(ScannerError):
+    pass
+
+
+class Radio:
+    def __init__(self, device, baud):
+        self.device = device
+        self.baud = baud
+        self.lock = threading.Lock()
+
+    def run(self, action, system=None, groups=None):
+        if not self.lock.acquire(blocking=False):
+            raise Busy("The scanner is busy. Wait for the current operation to finish.")
+        try:
+            with connect(self.device, self.baud) as scanner:
+                firmware = scanner.identify()
+                if action == "identify":
+                    return {"model": MODEL, "firmware": firmware}
+                with scanner.programming():
+                    if action == "export":
+                        return scanner.snapshot(firmware)
+                    index = scanner.import_system(system, groups)
+                return {"system": system, "index": index}
+        finally:
+            self.lock.release()
+
+
+class Server(ThreadingHTTPServer):
+    # Finish a USB transaction and close the port if the server is stopped.
+    daemon_threads = False
+
+    def __init__(self, address, radio, password):
+        self.radio = radio
+        self.authorization = b"Basic " + base64.b64encode(f"{USERNAME}:{password}".encode("ascii"))
+        super().__init__(address, Handler)
+        host, port = self.server_address
+        self.hosts = {f"{host}:{port}"}
+        if host == "127.0.0.1":
+            self.hosts.add(f"localhost:{port}")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(10)
+
+    def respond(self, status, body, content_type, **headers):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; script-src 'self'; style-src 'self'; "
+                         "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        for key, value in headers.items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def respond_json(self, status, data, **headers):
+        body = json.dumps(data, ensure_ascii=True).encode("ascii")
+        self.respond(status, body, "application/json", **headers)
+
+    def authorized(self):
+        host = self.headers.get("Host")
+        if host not in self.server.hosts:
+            self.respond_json(400, {"error": "Open the address printed on the Pi."})
+            return False
+        supplied = self.headers.get("Authorization", "").encode("utf-8")
+        if not secrets.compare_digest(self.server.authorization, supplied):
+            self.respond_json(401, {"error": "Sign in using the credentials shown on the Pi."},
+                              **{"WWW-Authenticate": 'Basic realm="BCD325P2 Pi"'})
+            return False
+        if self.command == "POST" and self.headers.get("Origin") != f"http://{host}":
+            self.respond_json(403, {"error": "Open the app directly to send scanner commands."})
+            return False
+        return True
+
+    def do_GET(self):
+        if not self.authorized():
+            return
+        if self.path == "/example-channels.csv":
+            self.respond(200, (PROJECT_ROOT / "example-channels.csv").read_bytes(),
+                         "text/csv; charset=utf-8")
+        elif self.path in ASSETS:
+            filename, content_type = ASSETS[self.path]
+            self.respond(200, (PROJECT_ROOT / filename).read_bytes(), content_type)
+        else:
+            self.respond_json(404, {"error": "Page not found."})
+
+    def do_POST(self):
+        if not self.authorized():
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if not 0 < length <= MAX_REQUEST:
+            self.respond_json(413, {"error": "Request must be between 1 byte and 256 KiB."})
+            return
+        if self.headers.get_content_type() != "application/json":
+            self.respond_json(415, {"error": "Expected a JSON request."})
+            return
+        if self.path not in {"/api/identify", "/api/export", "/api/preview", "/api/program"}:
+            self.respond_json(404, {"error": "Operation not found."})
+            return
+        try:
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict):
+                raise ValueError("Expected a JSON object.")
+            result, headers = self.dispatch(data)
+        except (ValueError, csv.Error) as error:
+            self.respond_json(400, {"error": str(error)})
+        except Busy as error:
+            self.respond_json(409, {"error": str(error)})
+        except (ScannerError, OSError) as error:
+            message = str(error)
+            if self.path == "/api/program":
+                message += " Check the scanner for a partial system before retrying."
+            self.respond_json(503, {"error": message})
+        else:
+            self.respond_json(200, result, **headers)
+
+    def dispatch(self, data):
+        radio = self.server.radio
+        if self.path == "/api/identify":
+            return radio.run("identify"), {}
+        if self.path == "/api/export":
+            snapshot = radio.run("export")
+            date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
+            return snapshot, {"Content-Disposition": f'attachment; filename="bcd325p2-{date}.json"'}
+
+        system, text = data.get("system"), data.get("csv")
+        if not isinstance(system, str) or not isinstance(text, str):
+            raise ValueError("Enter a system name and choose a CSV file.")
+        system = name(system)
+        groups = parse_csv(io.StringIO(text.removeprefix("\ufeff"), newline=""))
+        if self.path == "/api/program":
+            return radio.run("program", system, groups), {}
+
+        channels = [
+            {"group": group, "name": channel.label, "mhz": display_mhz(channel.frequency),
+             "modulation": channel.modulation, "audio": channel.audio}
+            for group, entries in groups.items() for channel in entries
+        ]
+        return {"system": system, "groups": len(groups), "channels": channels}, {}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", required=True, help="Pi USB serial device, for example /dev/ttyACM0")
+    parser.add_argument("--baud", type=int, choices=BAUD_RATES, default=115200)
+    parser.add_argument("--bind", default="127.0.0.1", type=ipaddress.IPv4Address,
+                        help="127.0.0.1 or the Pi's Tailscale IPv4 address")
+    parser.add_argument("--http-port", default=8765, type=int, choices=range(1024, 65536),
+                        metavar="PORT")
+    args = parser.parse_args()
+    if str(args.bind) != "127.0.0.1" and args.bind not in TAILNET:
+        parser.error("--bind must be 127.0.0.1 or this Pi's Tailscale IPv4 address")
+    password = secrets.token_urlsafe(18)
+    try:
+        with Server((str(args.bind), args.http_port), Radio(args.port, args.baud), password) as server:
+            print(f"Open http://{args.bind}:{args.http_port}\n"
+                  f"Username: {USERNAME}\nPassword: {password}", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                print("\nStopping after any active scanner operation finishes.", flush=True)
+    except OSError as error:
+        parser.exit(1, f"Error: {error}\n")
+
+
+if __name__ == "__main__":
+    main()
