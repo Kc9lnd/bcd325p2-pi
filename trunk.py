@@ -5,6 +5,10 @@ import re
 from scanner import ScannerError, display_mhz, frequency, name
 
 DELAY = (-10, -5, -2, 0, 1, 2, 5, 10, 30)
+# TRN replies start with 20 settings and reserved fields before the list links.
+TRN_GROUP_BOUNDS = slice(20, 22)
+TRN_ID_FORMAT = 24
+TRN_FIELD_COUNT = 29
 
 
 def fields(data, label, required, optional):
@@ -161,8 +165,8 @@ def program_p25(radio, config):
     verify_name(radio, "SIN", system, 1, system_name)
     radio.set("TRN", system, int(config["id_search"]), *([""] * 19), 0, "", "", "",
               int(config["priority_id_scan"]))
-    trunk = radio.ask("TRN", system, minimum=28)
-    if trunk[0] != str(int(config["id_search"])) or trunk[23] != "0":
+    trunk = radio.ask("TRN", system, minimum=TRN_FIELD_COUNT)
+    if trunk[0] != str(int(config["id_search"])) or trunk[TRN_ID_FORMAT] != "0":
         raise ScannerError("TRN: ID Scan/Search or decimal talkgroup format did not match readback")
 
     staged_sites = []
@@ -210,7 +214,7 @@ def set_site(radio, index, site, locked):
 
 
 def snapshot_p25(radio, system, bounds):
-    trunk = radio.ask("TRN", system["index"], minimum=21)
+    trunk = radio.ask("TRN", system["index"], minimum=TRN_FIELD_COUNT)
     system.update(trunk_fields=trunk, sites=[], talkgroup_groups=[])
     for index, data in radio.chain("SIF", *bounds, 11, 15):
         site = {"index": index, "name": data[1], "site_fields": data, "frequencies": []}
@@ -219,7 +223,7 @@ def snapshot_p25(radio, system, bounds):
             site["frequencies"].append({"index": channel, "frequency_mhz": mhz,
                                         "frequency_fields": item})
         system["sites"].append(site)
-    for index, data in radio.chain("GIN", *trunk[19:21], 5, 9):
+    for index, data in radio.chain("GIN", *trunk[TRN_GROUP_BOUNDS], 5, 9):
         group = {"index": index, "name": data[1], "group_fields": data, "talkgroups": []}
         for channel, item in radio.chain("TIN", *data[7:9], 7, 10):
             group["talkgroups"].append({"index": channel, "name": item[0], "id": item[1],

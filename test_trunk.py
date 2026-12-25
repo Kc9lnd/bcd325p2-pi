@@ -36,8 +36,8 @@ class TrunkTests(unittest.TestCase):
         radio = Mock(spec=Scanner)
         radio.systems.return_value = []
         radio.allocate.side_effect = ["1", "2", "3", "4", "5", "6"]
-        trunk = [""] * 28
-        trunk[0], trunk[23] = "0", "0"
+        trunk = [""] * 29
+        trunk[0], trunk[23], trunk[24] = "0", "42", "0"
         radio.ask.side_effect = [
             ["P25S", "P25 Test"], trunk, ["", "Example Site"],
             ["08510125"], ["08510063"], ["T", "Example Group"], ["Example TG", "01001"],
@@ -75,8 +75,8 @@ class TrunkTests(unittest.TestCase):
     def test_snapshot_follows_trunk_and_site_lists(self):
         radio = Scanner(None)
         radio.ask = Mock()
-        trunk = [""] * 28
-        trunk[19:21] = ["4", "4"]
+        trunk = [""] * 29
+        trunk[20:24] = ["4", "4", "90", "91"]
         site = [""] * 15
         site[1] = "My Site"
         site[13:15] = ["3", "3"]
@@ -89,6 +89,16 @@ class TrunkTests(unittest.TestCase):
         snapshot_p25(radio, system, ["2", "2"])
         self.assertEqual(system["sites"][0]["frequencies"][0]["frequency_mhz"], "851.0125")
         self.assertEqual(system["talkgroup_groups"][0]["talkgroups"][0]["id"], "1234")
+        self.assertIn(("GIN", "4"), [call.args for call in radio.ask.call_args_list])
+        self.assertNotIn(("GIN", "90"), [call.args for call in radio.ask.call_args_list])
+
+    def test_empty_talkgroup_list_with_separate_lockout_indices(self):
+        radio = Scanner(None)
+        radio.ask = Mock(return_value=[""] * 20 + ["0", "0", "90", "91"] + ["0"] * 5)
+        system = {"index": 1}
+        snapshot_p25(radio, system, ["0", "0"])
+        self.assertEqual(system["talkgroup_groups"], [])
+        radio.ask.assert_called_once_with("TRN", 1, minimum=29)
 
     def test_settings_write_only_requested_fields(self):
         radio = Mock(spec=Scanner)
