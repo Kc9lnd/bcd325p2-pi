@@ -83,6 +83,19 @@ function rrRenderSites() {
   element("rr-site-section").hidden = !rrSites.length;
 }
 
+element("rr-fill-quick-keys").addEventListener("click", () => {
+  if (operationActive) return;
+  const key = element("rr-common-quick-key");
+  if (!key.reportValidity()) return;
+  if (!rrSelectedSites.size) {
+    showStatus(rrStatus, "Select the sites that should share a quick key.", true);
+    return;
+  }
+  for (const index of rrSelectedSites) rrSites[index].options.controls.quick_key.value = key.value;
+  rrInvalidate();
+  showStatus(rrStatus, "Quick keys updated for the selected sites. Preview before writing.");
+});
+
 function rrRenderDmr() {
   const isDmr = rrTarget.selectedOptions[0]?.dataset.type === "TRBO";
   const show = isDmr && rrSelectedSites.size > 0;

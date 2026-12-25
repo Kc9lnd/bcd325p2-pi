@@ -251,3 +251,6 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 
 .site-options { margin: 0.6rem 0; }
 .site-options input[type="checkbox"] { display: block; margin-top: 0.5rem; }
+
+#mem-site-keys input[type="checkbox"] { width: 22px; min-height: 22px; }
+#mem-common-site-key, #rr-common-quick-key { width: 7rem; }

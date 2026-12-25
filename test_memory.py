@@ -289,6 +289,42 @@ class MemoryTests(unittest.TestCase):
         plan = prepare_operation(radio, operation)
         self.assertEqual(apply_operation(radio, operation, plan)["title"], "Local")
 
+    def test_assigns_two_site_quick_keys_in_one_confirmed_operation(self):
+        north = site_reply("North", next_site="4", channel="0") + ",1,."
+        south = site_reply("South", channel="0").replace("South,.,", "South,9,") + ",2,."
+        sites = [("SIF,2", north), ("SIF,4", south)]
+        radio = self.use_radio(sites * 2 + [
+            ("SIF,2", north), ("SIF,2,North,12,0,0,AUTO,0,1,,,." + "," * 9, "SIF,OK"),
+            ("SIF,2", north.replace("North,.,", "North,12,")),
+            ("SIF,4", south), ("SIF,4,South,.,0,0,AUTO,0,1,,,." + "," * 9, "SIF,OK"),
+            ("SIF,4", south.replace("South,9,", "South,.,")),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("P25S", "MARRS", "2", "4"))])
+        operation = validate_operation({"action": "save-site-keys",
+                                        "selection": {"system": 1, "section": "sites"},
+                                        "values": {"sites": [{"index": 2, "quick_key": "12"},
+                                                             {"index": 4, "quick_key": "none"}]}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["changes"], [
+            {"title": "North", "index": 2, "before": "none", "after": "12"},
+            {"title": "South", "index": 4, "before": "9", "after": "none"},
+        ])
+        self.assertEqual(apply_operation(radio, operation, plan)["title"], "MARRS")
+
+    def test_batch_site_key_preview_rechecks_every_site_before_writing(self):
+        north = ("SIF,2", site_reply("North", next_site="4", channel="0"))
+        south = site_reply("South", channel="0")
+        radio = self.use_radio([north, ("SIF,4", south), north,
+                                ("SIF,4", south.replace("South,.,", "South,4,"))])
+        radio.systems = Mock(return_value=[(1, system_record("P25S", "MARRS", "2", "4"))])
+        operation = validate_operation({"action": "save-site-keys",
+                                        "selection": {"system": 1, "section": "sites"},
+                                        "values": {"sites": [{"index": 2, "quick_key": "7"},
+                                                             {"index": 4, "quick_key": "7"}]}})
+        plan = prepare_operation(radio, operation)
+        with self.assertRaisesRegex(ScannerError, "changed after preview"):
+            apply_operation(radio, operation, plan)
+
     def test_group_quick_keys_above_nine_are_rejected(self):
         radio = self.use_radio([("GIN,2", "GIN,C,Weather,.,0,0,0,1,3,3,1")])
         radio.systems = Mock(return_value=[(1, system_record("CNV", "Weather"))])

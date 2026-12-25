@@ -227,6 +227,14 @@ def details_target(radio, selected, system_record):
     return "TRN", system, radio.ask("TRN", system, minimum=TRN_FIELD_COUNT)
 
 
+def checked_key(value, field, maximum):
+    if value == "none":
+        return value
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,2}", value) or int(value) > maximum:
+        raise ValueError(f"Choose a {field.replace('_', ' ')} from 0 to {maximum} or None")
+    return str(int(value))
+
+
 def prepare_details(radio, selected, record, values):
     if "row" in selected:
         raise ValueError("Choose a saved system, site, or group")
@@ -239,10 +247,7 @@ def prepare_details(radio, selected, record, values):
     for field, value in values.items():
         maximum = DETAIL_FIELDS[command][1][field][1]
         if field in ("quick_key", "startup_key"):
-            if value != "none" and (not isinstance(value, str) or
-                                    not re.fullmatch(r"[0-9]{1,2}", value) or int(value) > maximum):
-                raise ValueError(f"Choose a {field.replace('_', ' ')} from 0 to {maximum} or None")
-            value = "none" if value == "none" else str(int(value))
+            value = checked_key(value, field, maximum)
         elif field in ("locked", "attenuation", "gps_enabled"):
             value = checked_boolean(value)
         elif field in COORDINATES:
@@ -335,9 +340,12 @@ def read_memory(radio, selected=None):
         return result
     section = selected["section"]
     choices = list(containers(radio, system, data, section))
-    result["containers"] = [{"index": key, "name": item[1], "quick_key": item[2],
-                             "locked": read_details(CONTAINERS[data[0]][section][0], item).get("locked")}
-                            for key, item, _ in choices]
+    result["containers"] = []
+    command = CONTAINERS[data[0]][section][0]
+    for key, item, _ in choices:
+        details = read_details(command, item)
+        result["containers"].append({"index": key, "name": item[1], "quick_key": item[2],
+                                     "quick_key_setting": details.get("quick_key"), "locked": details.get("locked")})
     if "container" not in selected:
         return result
     key, container, kind = get_item(choices, selected["container"], "group or site")
@@ -393,7 +401,7 @@ def delete_plan(radio, selected, record):
 
 def validate_operation(data):
     fields(data, "Operation", ("action", "selection"), ("values",))
-    if data["action"] not in ("delete", "delete-frequencies", "rename", "save-row", "save-details", "save-band-plan"):
+    if data["action"] not in ("delete", "delete-frequencies", "rename", "save-row", "save-details", "save-band-plan", "save-site-keys"):
         raise ValueError("Unknown memory operation")
     result = {"action": data["action"], "selection": selector(data["selection"])}
     if result["action"] == "delete-frequencies":
@@ -406,6 +414,20 @@ def validate_operation(data):
         if len(rows) < 2 or len(rows) != len(set(rows)):
             raise ValueError("Select at least two distinct frequencies")
         result["values"] = {"rows": rows}
+    elif result["action"] == "save-site-keys":
+        selected = result["selection"]
+        if selected.get("section") != "sites" or "container" in selected:
+            raise ValueError("Choose the sites list for one system")
+        values = data.get("values")
+        fields(values, "Site quick keys", ("sites",), ())
+        assignments = {}
+        for item in entries(values["sites"], "Selected sites", 1000):
+            fields(item, "Site quick key", ("index", "quick_key"), ())
+            index = memory_index(item["index"])
+            if index in assignments:
+                raise ValueError("Select each site only once")
+            assignments[index] = checked_key(item["quick_key"], "quick_key", 99)
+        result["values"] = assignments
     elif result["action"] != "delete":
         values = data.get("values")
         if not isinstance(values, dict):
@@ -538,14 +560,49 @@ def save_band_plan(radio, plan):
         raise ScannerError("The scanner did not confirm the band plan row. Read it again before retrying.")
 
 
+def prepare_site_keys(radio, selected, record, assignments):
+    sites = {index: site for index, site, _ in containers(radio, selected["system"], record, "sites")}
+    changes = []
+    records = []
+    for index, quick_key in assignments.items():
+        site = sites.get(index)
+        if site is None:
+            raise ScannerError(f"Site index {index} is no longer in this system. Reload the sites.")
+        current = read_details("SIF", site).get("quick_key")
+        if current is None:
+            raise ScannerError(f"Site “{site[1]}” did not report a quick key.")
+        records.append((index, site))
+        if current != quick_key:
+            changes.append({"index": index, "title": site[1], "before": current, "after": quick_key})
+    if not changes:
+        raise ValueError("Change at least one site quick key")
+    return {"action": "save-site-keys", "title": record[1], "changes": changes,
+            "signature": content_signature([selected, record[:2], records])}
+
+
+def save_site_keys(radio, plan):
+    verified = 0
+    for change in plan["changes"]:
+        try:
+            save_details(radio, {"command": "SIF", "index": change["index"],
+                                 "after": {"quick_key": change["after"]}})
+        except (ScannerError, OSError) as error:
+            raise ScannerError(f"Verified {verified} of {len(plan['changes'])} changes. "
+                               f"Stopped at “{change['title']}” (index {change['index']}). "
+                               f"Reload the sites before retrying. ({error})") from error
+        verified += 1
+
+
 def prepare_operation(radio, operation):
     selected = operation["selection"]
     record = get_system(radio, selected["system"])
     if system_summary(selected["system"], record)["protected"]:
         raise ScannerError("The system is protected or did not report its protection status.")
+    action = operation["action"]
+    if action == "save-site-keys":
+        return prepare_site_keys(radio, selected, record, operation["values"])
     if "section" in selected and "container" not in selected:
         raise ValueError("Select a specific site or group first")
-    action = operation["action"]
     if action == "delete":
         return delete_plan(radio, selected, record)
     if action == "delete-frequencies":
@@ -700,6 +757,8 @@ def apply_operation(radio, operation, expected):
         save_band_plan(radio, plan)
     elif plan["action"] == "save-details":
         save_details(radio, plan)
+    elif plan["action"] == "save-site-keys":
+        save_site_keys(radio, plan)
     else:
         save_row(radio, plan)
     return {"action": plan["action"], "title": plan.get("title") or plan.get("container") or plan["after"]}

@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.9.5</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.9.6</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -148,7 +148,25 @@
         <button type="button" id="mem-system-settings">Edit system settings</button>
         <button type="button" id="mem-system-rename">Rename system</button>
         <button type="button" id="mem-system-delete" class="danger">Preview system deletion</button>
+        <button type="button" id="mem-edit-site-keys" hidden>Edit site quick keys</button>
       </div>
+      <form class="preview" id="mem-site-keys" aria-labelledby="mem-site-keys-title" hidden>
+        <h3 id="mem-site-keys-title">Site quick keys</h3>
+        <div class="actions">
+          <label for="mem-common-site-key">Quick key for selected sites</label>
+          <select id="mem-common-site-key"></select>
+          <button type="button" id="mem-fill-site-keys">Set key on selected rows</button>
+        </div>
+        <div class="table-scroll" tabindex="0" aria-label="Site quick key assignments">
+          <table>
+            <thead><tr><th scope="col"><label><input type="checkbox" id="mem-select-all-sites"> All</label></th>
+              <th scope="col">Saved site</th><th scope="col">Current key</th><th scope="col">New key</th></tr></thead>
+            <tbody id="mem-site-key-rows"></tbody>
+          </table>
+        </div>
+        <div class="actions"><button class="primary" type="submit">Preview quick key changes</button>
+          <button type="button" id="mem-cancel-site-keys">Cancel</button></div>
+      </form>
       <div class="actions" id="mem-container-actions" hidden>
         <button type="button" id="mem-band-plan" hidden>Edit band plan</button>
         <button type="button" id="mem-container-settings">Edit site or group settings</button>
@@ -244,6 +262,11 @@
 
         <section class="preview" id="rr-site-section" hidden aria-labelledby="rr-site-heading">
           <h3 id="rr-site-heading">Choose sites</h3>
+          <div class="actions">
+            <label for="rr-common-quick-key">Quick key for selected sites</label>
+            <input type="number" id="rr-common-quick-key" min="0" max="99" step="1" placeholder="None">
+            <button type="button" id="rr-fill-quick-keys">Set key on selected sites</button>
+          </div>
           <div class="table-scroll" tabindex="0" aria-label="RadioReference sites">
             <table>
               <thead><tr><th scope="col">Use</th><th scope="col">Site</th><th scope="col">Frequencies</th></tr></thead>

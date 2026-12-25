@@ -83,6 +83,8 @@ Use **Read volume** to load the slider, or use **−** and **+** to adjust the s
 
 Under **Manage scanner memory**, select a saved P25 Standard or MotoTRBO system and choose **Edit system settings** to switch between ID Scan and ID Search. Select a site and choose **Edit site settings** to change its quick key, lockout, hold time, startup key, attenuation, modulation, or GPS location and range. The browser displays the settings reported for that site type. Use signed decimal degrees for GPS coordinates and the scanner’s configured distance units for range. Conventional systems and saved groups also expose their quick key and lockout. For an assigned site, use the live **System / site quick key** panel to check whether its key is enabled. Preview each memory edit before saving.
 
+To assign several saved sites in one operation, choose **Sites** under **Manage scanner memory**, then open **Edit site quick keys**. Choose a new key for each site, or check several rows and apply a shared key to them. **Preview quick key changes** shows the old and new assignments before saving. To assign a shared key during an import, select the sites and use **Set key on selected sites** before previewing the import.
+
 If the scanner refuses a direct site quick-key write, choose the desired key under **Edit site settings**, then select **Assign quick key using scanner menu**. Follow the live keypad guide, save using the scanner menu, and select **Verify saved key** to read back that same site.
 
 Live refresh pauses when the tab is in the background or during a programming operation. Clear **Live refresh** to leave the last screen displayed. If another service is using the serial port, pause that service before using the panel.

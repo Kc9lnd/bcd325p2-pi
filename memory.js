@@ -12,6 +12,10 @@ const memDeleteSelected = element("mem-delete-selected");
 const memSelectAll = element("mem-select-all");
 const memRows = element("mem-rows");
 const memDeleteList = element("mem-delete-list");
+const memBulkKeys = element("mem-site-keys");
+const memBulkKeyRows = element("mem-site-key-rows");
+const memBulkKeyButton = element("mem-edit-site-keys");
+const memAllSites = element("mem-select-all-sites");
 const memSectionNames = {channels: "Channel groups", sites: "Sites", talkgroups: "Talkgroup groups"};
 const memFieldNames = {name: "Name", mhz: "Frequency (MHz)", id: "Talkgroup ID",
   quick_key: "Quick key", id_mode: "Talkgroup mode", modulation: "Modulation", audio: "Audio type", locked: "Locked out", priority: "Priority",
@@ -43,6 +47,7 @@ function memCloseEditor() {
   memDraft = null;
   memInitialDetails = null;
   memEditor.hidden = true;
+  memBulkKeys.hidden = true;
   element("mem-band-panel").hidden = true;
   memClearPreview();
 }
@@ -74,6 +79,7 @@ function memDetailsLabel(details) {
 }
 
 function memWrap() {
+  memBulkKeyButton.hidden = true;
   element("mem-table-wrap").hidden = true;
   element("mem-system-actions").hidden = true;
   element("mem-container-actions").hidden = true;
@@ -121,6 +127,7 @@ memSystem.addEventListener("change", () => {
 memSection.addEventListener("change", () => {
   if (operationActive) return;
   memCloseEditor();
+  memBulkKeyButton.hidden = true;
   element("mem-table-wrap").hidden = true;
   element("mem-container-actions").hidden = true;
   memOptions(memContainer, "Choose site or group", []);
@@ -131,8 +138,93 @@ memSection.addEventListener("change", () => {
     memOptions(memContainer, "Choose site or group",
       memView.containers.map(item => new Option(memContainerLabel(item), item.index)));
     memContainer.disabled = false;
+    memUpdateBulkKeyButton();
     showStatus(memStatus, memView.containers.length ? "Choose an entry to view its saved rows." : "This system has no entries in that list.");
   });
+});
+
+function memUpdateBulkKeyButton() {
+  memBulkKeyButton.hidden = memSection.value !== "sites" || memView.system.protected ||
+    !memView.containers.some(site => site.quick_key_setting != null);
+}
+
+function memSiteKeyOptions(field) {
+  field.replaceChildren(new Option("None", "none"),
+    ...Array.from({length: 100}, (_, key) => new Option(String(key), String(key))));
+}
+
+function memBulkSiteRows() {
+  return Array.from(memBulkKeyRows.rows);
+}
+
+memBulkKeyButton.addEventListener("click", () => {
+  if (operationActive) return;
+  memCloseEditor();
+  const rows = document.createDocumentFragment();
+  for (const site of memView.containers.filter(item => item.quick_key_setting != null)) {
+    const row = document.createElement("tr");
+    row.dataset.index = site.index;
+    row.dataset.current = site.quick_key_setting;
+    const name = `${site.name} · index ${site.index}`;
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.setAttribute("aria-label", `Select ${name}`);
+    row.insertCell().append(check);
+    row.insertCell().textContent = name;
+    row.insertCell().textContent = memValue(site.quick_key_setting);
+    const field = document.createElement("select");
+    field.setAttribute("aria-label", `New quick key for ${name}`);
+    memSiteKeyOptions(field);
+    field.value = site.quick_key_setting;
+    row.insertCell().append(field);
+    rows.append(row);
+  }
+  memBulkKeyRows.replaceChildren(rows);
+  memSiteKeyOptions(element("mem-common-site-key"));
+  memAllSites.checked = false;
+  memAllSites.indeterminate = false;
+  memBulkKeys.hidden = false;
+});
+
+memAllSites.addEventListener("change", () => {
+  for (const row of memBulkSiteRows()) row.querySelector("input").checked = memAllSites.checked;
+});
+
+memBulkKeyRows.addEventListener("change", event => {
+  if (event.target.type === "checkbox") {
+    const rows = memBulkSiteRows();
+    const count = rows.filter(row => row.querySelector("input").checked).length;
+    memAllSites.checked = count === rows.length;
+    memAllSites.indeterminate = count > 0 && count < rows.length;
+  } else {
+    memClearPreview();
+  }
+});
+
+element("mem-fill-site-keys").addEventListener("click", () => {
+  const selected = memBulkSiteRows().filter(row => row.querySelector("input").checked);
+  if (!selected.length) {
+    showStatus(memStatus, "Select the sites that should share a quick key.", true);
+    return;
+  }
+  const key = element("mem-common-site-key").value;
+  for (const row of selected) row.querySelector("select").value = key;
+  memClearPreview();
+  showStatus(memStatus, "Quick keys updated in the form. Preview before saving.");
+});
+
+element("mem-cancel-site-keys").addEventListener("click", memCloseEditor);
+memBulkKeys.addEventListener("submit", event => {
+  event.preventDefault();
+  if (operationActive) return;
+  const sites = memBulkSiteRows().map(row => ({
+    index: Number(row.dataset.index), quick_key: row.querySelector("select").value, current: row.dataset.current,
+  })).filter(site => site.quick_key !== site.current).map(({index, quick_key}) => ({index, quick_key}));
+  if (!sites.length) {
+    showStatus(memStatus, "Change at least one site quick key.", true);
+    return;
+  }
+  memRequestPreview({action: "save-site-keys", selection: memSelection("section"), values: {sites}});
 });
 
 function memRowDetails(row) {
@@ -467,6 +559,11 @@ function memRequestPreview(operation) {
         `Delete ${plan.kind} “${plan.title}” (index ${plan.index}) from ${plan.system} (system index ${plan.system_index}). ` +
         (plan.descendants ? `This also deletes ${plan.descendants} contained entries. ` : "") +
         "This action cannot be undone in the app.";
+    } else if (plan.action === "save-site-keys") {
+      element("mem-summary").textContent = `Update ${plan.changes.length} site quick keys in ${plan.title}.`;
+      for (const change of plan.changes) {
+        appendRow(rows, [`${change.title} · index ${change.index}`, memValue(change.before), memValue(change.after)]);
+      }
     } else if (plan.action === "rename") {
       element("mem-summary").textContent = `Rename “${plan.before}” (index ${plan.index}) in ${plan.system}.`;
       appendRow(rows, ["Name", plan.before, plan.after]);
@@ -500,10 +597,20 @@ memApply.addEventListener("click", async () => {
   const batch = plan.action === "delete-frequencies";
   if (batch && !window.confirm(`Permanently delete ${plan.rows.length} frequencies from “${plan.title}”?`)) return;
   await run(memStatus, "Applying the confirmed change…", async () => {
-    if (batch) memClearPreview();
+    const siteKeys = plan.action === "save-site-keys";
+    if (batch || siteKeys) memClearPreview();
     try {
       await request("memory-save", payload);
     } catch (error) {
+      if (siteKeys) {
+        memCloseEditor();
+        memBulkKeyButton.hidden = true;
+        element("mem-container-actions").hidden = true;
+        element("mem-table-wrap").hidden = true;
+        memContainer.value = "";
+        memSection.value = "";
+        throw new Error(`${error.message} Choose Sites again to reload the current assignments.`);
+      }
       if (batch) {
         element("mem-container-actions").hidden = true;
         element("mem-table-wrap").hidden = true;
@@ -516,6 +623,25 @@ memApply.addEventListener("click", async () => {
     const selection = payload.operation.selection;
     const message = batch ? `Deleted ${plan.rows.length} frequencies. Readback verified.` :
       plan.action === "delete" ? "Deletion verified on the scanner." : "Change verified on the scanner.";
+    if (siteKeys) {
+      try {
+        memView = await (await request("memory", {selection})).json();
+      } catch (error) {
+        memBulkKeyButton.hidden = true;
+        element("mem-container-actions").hidden = true;
+        element("mem-table-wrap").hidden = true;
+        memContainer.value = "";
+        memSection.value = "";
+        throw new Error(`Saved and verified ${plan.changes.length} site quick keys. Choose Sites again to refresh the list. ${error.message}`);
+      }
+      memOptions(memContainer, "Choose site or group",
+        memView.containers.map(item => new Option(memContainerLabel(item), item.index)));
+      element("mem-container-actions").hidden = true;
+      element("mem-table-wrap").hidden = true;
+      memUpdateBulkKeyButton();
+      showStatus(memStatus, `Saved and verified ${plan.changes.length} site quick keys.`);
+      return;
+    }
     if (plan.action === "save-details" && !selection.container) {
       const {system} = await (await request("memory", {selection})).json();
       memView.system = system;
@@ -526,6 +652,7 @@ memApply.addEventListener("click", async () => {
       memOptions(memSection, "Choose what to browse", []);
       memOptions(memContainer, "Choose site or group", []);
       element("mem-system-actions").hidden = true;
+      memBulkKeyButton.hidden = true;
       element("mem-container-actions").hidden = true;
       element("mem-table-wrap").hidden = true;
     } else if (plan.action === "delete" && !selection.row) {
@@ -535,6 +662,7 @@ memApply.addEventListener("click", async () => {
         memView.containers.map(item => new Option(memContainerLabel(item), item.index)));
       element("mem-container-actions").hidden = true;
       element("mem-table-wrap").hidden = true;
+      memUpdateBulkKeyButton();
     } else {
       const next = memSelection();
       memView = await (await request("memory", {selection: next})).json();
