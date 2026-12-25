@@ -17,11 +17,26 @@ function showStatus(target, message, error = false) {
 }
 
 async function request(action, data = {}) {
-  const response = await fetch(`/api/${action}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
+  const controller = action === "live-display" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+  let response;
+  try {
+    response = await fetch(`/api/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+      signal: controller?.signal,
+    });
+    if (controller) {
+      const body = await response.arrayBuffer();
+      response = new Response(body, { status: response.status, headers: response.headers });
+    }
+  } catch (error) {
+    if (controller?.signal.aborted) throw new Error("The live display request timed out.");
+    throw new Error("Lost connection to the programmer. Check that the Pi app is running, then reload the scanner data before retrying.");
+  } finally {
+    clearTimeout(timer);
+  }
   if (!response.ok) {
     const result = await response.json();
     throw new Error(result.error);

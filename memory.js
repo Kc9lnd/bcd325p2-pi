@@ -15,6 +15,7 @@ let memView = null;
 let memPending = null;
 let memDraft = null;
 let memRevision = 0;
+let quickKeyGuide = null;
 
 function memOptions(control, prompt, choices) {
   control.replaceChildren(new Option(prompt, ""), ...choices);
@@ -221,6 +222,8 @@ function memOpenEditor(operation, title, values) {
   memDraft = operation;
   element("mem-editor-title").textContent = title;
   memFields.replaceChildren(...Object.entries(values).map(([key, value]) => memControl(key, value)));
+  element("mem-key-via-menu").hidden = operation.action !== "save-details"
+    || operation.selection.section !== "sites" || !Object.hasOwn(values, "quick_key");
   memEditor.hidden = false;
   memFields.querySelector("input, select")?.focus();
 }
@@ -261,6 +264,59 @@ function memEditDetails(level) {
     showStatus(memStatus, "Review the system settings below.");
   });
 }
+
+const guidePanel = element("site-key-guide");
+const guideStatus = element("site-key-guide-status");
+
+element("mem-key-via-menu").addEventListener("click", () => {
+  if (operationActive || memDraft?.selection.section !== "sites") return;
+  const {system, container} = memView;
+  const requested = element("mem-field-quick_key").value;
+  quickKeyGuide = {
+    system: {index: system.index, name: system.name},
+    site: {index: container.index, name: container.name},
+    requested,
+  };
+  const label = requested === "none" ? "None (. / No)" : requested;
+  element("site-key-guide-target").textContent =
+    `${system.name} → ${container.name} · Choose ${label}.`;
+  showStatus(guideStatus, "");
+  guidePanel.hidden = false;
+  element("live-title").scrollIntoView({block: "start"});
+  element("site-key-guide-title").focus({preventScroll: true});
+});
+
+element("site-key-guide-close").addEventListener("click", () => {
+  quickKeyGuide = null;
+  guidePanel.hidden = true;
+  element("live-title").scrollIntoView({block: "start"});
+});
+
+element("site-key-guide-verify").addEventListener("click", () => {
+  if (!quickKeyGuide || operationActive) return;
+  const {system, site, requested} = quickKeyGuide;
+  run(guideStatus, "Reading saved site quick key…", async () => {
+    const selection = {system: system.index, section: "sites"};
+    const current = await (await request("memory", {selection})).json();
+    const saved = current.containers.find(entry => entry.index === site.index && entry.name === site.name);
+    if (!saved || system.name !== current.system.name) {
+      throw new Error("The original system or site is no longer available. Read saved systems again.");
+    }
+    const actual = saved.quick_key === "." ? "none"
+      : /^\d{1,2}$/.test(saved.quick_key) ? String(Number(saved.quick_key)) : null;
+    if (actual === null) throw new Error("The scanner did not report a quick key for this site.");
+    const label = actual === "none" ? "None" : actual;
+    showStatus(guideStatus, actual === requested
+      ? `Verified ${site.name} · Quick key ${label}.`
+      : `${site.name} still has quick key ${label}. Check the selected site and save in the menu.`, actual !== requested);
+    if (memView?.system.index === system.index && memView.container?.index === site.index) {
+      memView.container.details.quick_key = actual;
+      const selected = memContainer.selectedOptions[0];
+      if (selected?.value === String(site.index)) selected.textContent = memContainerLabel(saved);
+      memClearPreview();
+    }
+  });
+});
 
 element("mem-system-settings").addEventListener("click", () => memEditDetails("system"));
 element("mem-container-settings").addEventListener("click", () => memEditDetails("container"));

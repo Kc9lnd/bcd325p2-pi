@@ -83,6 +83,8 @@ Use **Read volume** to load the slider, or use **−** and **+** to adjust the s
 
 Under **Manage scanner memory**, select a saved P25 Standard or MotoTRBO system and choose **Edit system settings** to switch between ID Scan and ID Search. Select a site and choose **Edit site settings** to assign or clear its quick key or change its lockout. Conventional systems and saved groups also expose their quick key and lockout. For an assigned site, use the live **System / site quick key** panel to check whether its key is enabled. Preview each memory edit before saving.
 
+If the scanner refuses a direct site quick-key write, choose the desired key under **Edit site settings**, then select **Assign quick key using scanner menu**. Follow the live keypad guide, save using the scanner menu, and select **Verify saved key** to read back that same site.
+
 Live refresh pauses when the tab is in the background or during a programming operation. Clear **Live refresh** to leave the last screen displayed. If another service is using the serial port, pause that service before using the panel.
 
 ## Import sites and talkgroups from RadioReference

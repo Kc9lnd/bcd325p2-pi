@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.8.3</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.8.4</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -30,6 +30,20 @@
             <div id="live-lines">Connecting…</div>
             <div id="live-indicators" class="scanner-indicators" hidden></div>
           </div>
+          <section class="preview" id="site-key-guide" hidden aria-labelledby="site-key-guide-title">
+            <h3 id="site-key-guide-title" tabindex="-1">Assign a site quick key</h3>
+            <p id="site-key-guide-target"></p>
+            <ol>
+              <li>With Live refresh enabled, tap <strong>Menu</strong> on the browser keypad.</li>
+              <li>Open <strong>Program System</strong>, choose the system, open <strong>Edit Site</strong>, then choose the site. Use <strong>Scroll up</strong>, <strong>Scroll down</strong>, and <strong>Select / Knob</strong>.</li>
+              <li>Open <strong>Set Quick Key</strong> and choose the desired value. Use <strong>Enter / Yes</strong> to save, then tap <strong>Scan</strong>.</li>
+            </ol>
+            <div class="actions">
+              <button type="button" id="site-key-guide-verify">Verify saved key</button>
+              <button type="button" id="site-key-guide-close">Close guide</button>
+            </div>
+            <p class="feedback" id="site-key-guide-status" role="status"></p>
+          </section>
           <section class="live-adjustment" aria-labelledby="live-volume-title">
             <h3 id="live-volume-title">Volume</h3>
             <div class="volume-controls">
@@ -147,6 +161,7 @@
         <h3 id="mem-editor-title">Edit entry</h3>
         <div class="settings-grid" id="mem-fields"></div>
         <div class="actions"><button class="primary" type="submit">Preview changes</button>
+          <button type="button" id="mem-key-via-menu" hidden>Assign quick key using scanner menu</button>
           <button type="button" id="mem-cancel">Cancel</button></div>
       </form>
 
