@@ -3,6 +3,7 @@ import json
 import unittest
 from unittest.mock import Mock
 
+from test_scanner import SerialScript
 from radio_settings import validate_settings, write_settings
 from scanner import Scanner, ScannerError
 from trunk import program_p25, snapshot_p25, validate_p25
@@ -109,6 +110,23 @@ class TrunkTests(unittest.TestCase):
                          [("VOL", 10), ("KBP", 0, "", "")])
         with self.assertRaises(ValueError):
             validate_settings({"erase_memory": True})
+
+
+class OpeningMessageTests(unittest.TestCase):
+    def test_updates_opening_message_and_returns_factory_text_after_reset(self):
+        changes = validate_settings({"opening_line_2": "MBNet Scanner", "opening_line_4": ""})
+        radio = Scanner(SerialScript([
+            ("OMS,,MBNet Scanner,, ", "OMS,OK"),
+            ("OMS", "OMS,Uniden,MBNet Scanner,Ready,BCD325P2"),
+        ]))
+        self.assertEqual(write_settings(radio, changes),
+                         {"opening_line_2": "MBNet Scanner", "opening_line_4": "BCD325P2"})
+        self.assertFalse(radio.port.exchanges)
+
+    def test_rejects_opening_message_serial_delimiters_and_long_text(self):
+        for text in ("Line,Injected", "Line\rInjected", "X" * 17):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "Opening message"):
+                validate_settings({"opening_line_1": text})
 
 
 if __name__ == "__main__":

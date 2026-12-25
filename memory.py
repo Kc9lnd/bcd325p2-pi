@@ -1,11 +1,12 @@
 """Browse and modify selected scanner memory records."""
+from decimal import Decimal
 from hashlib import sha256
 import json
 import re
 
 from dmr import row_from_reply
 from scanner import AUDIO, MODES, Rejected, ScannerError, display_mhz, frequency, name
-from trunk import SITE_SET_FIELDS, TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, entries, fields, frequency_entry, integer
+from trunk import SITE_SET_FIELDS, TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, entries, fields, frequency_entry, integer, site_decimal, wire_coordinate
 
 SYSTEMS = {"CNV": "Conventional", "P25S": "P25 Standard", "TRBO": "MotoTRBO DMR"}
 CONTAINERS = {
@@ -120,21 +121,65 @@ def is_hex(radio, selected, kind):
 # Reply positions and SET argument counts (excluding the memory index).
 DETAIL_FIELDS = {
     "SIN": (21, {"quick_key": (2, 99), "locked": (4, None)}),
-    "SIF": (SITE_SET_FIELDS, {"quick_key": (2, 99), "locked": (4, None)}),
+    "SIF": (SITE_SET_FIELDS, {
+        "quick_key": (2, 99), "locked": (4, None), "attenuation": (6, None),
+        "modulation": (5, None), "hold_seconds": (3, 255), "startup_key": (16, 9),
+        "latitude": (17, 90), "longitude": (18, 180), "range": (19, 125),
+        "gps_enabled": (20, None),
+    }),
     "GIN": (7, {"quick_key": (2, 9), "locked": (3, None)}),
     "TRN": (25, {"id_mode": (0, None)}),
 }
 
 
+# SIF writes omit the list pointers and sequence number returned by reads.
+SITE_WRITE_POSITIONS = {
+    "quick_key": 1, "hold_seconds": 2, "locked": 3, "modulation": 4, "attenuation": 5,
+    "startup_key": 9, "latitude": 10, "longitude": 11, "range": 12, "gps_enabled": 13,
+}
+COORDINATES = {"latitude": (2, "NS"), "longitude": (3, "EW")}
+MODULATION = ("AUTO", "FM", "NFM")
+
+
+def read_coordinate(raw, field, maximum):
+    digits, directions = COORDINATES[field]
+    match = re.fullmatch(rf"([0-9]{{{digits}}})([0-5][0-9])([0-5][0-9][0-9]{{2}})([{directions}])", raw)
+    if match is None:
+        return None
+    degrees, minutes, seconds, direction = match.groups()
+    units = int(degrees) * 360000 + int(minutes) * 6000 + int(seconds)
+    if units > maximum * 360000:
+        return None
+    value = Decimal(units) / 360000
+    if units and direction == directions[1]:
+        value = -value
+    return format(value, ".8f").rstrip("0").rstrip(".")
+
 def read_details(command, record):
     result = {}
     for field, (position, maximum) in DETAIL_FIELDS[command][1].items():
+        if position >= len(record):
+            continue
         raw = record[position].strip()
-        if field == "quick_key":
+        if field in ("quick_key", "startup_key"):
             if raw == ".":
                 result[field] = "none"
             elif re.fullmatch(r"[0-9]{1,2}", raw) and int(raw) <= maximum:
                 result[field] = str(int(raw))
+        elif field in COORDINATES:
+            value = read_coordinate(raw, field, maximum)
+            if value is not None:
+                result[field] = value
+        elif field in ("hold_seconds", "range"):
+            if re.fullmatch(r"[0-9]{1,3}", raw):
+                number = int(raw)
+                if field == "hold_seconds" and number <= maximum:
+                    result[field] = number
+                elif field == "range" and 1 <= number <= maximum * 2:
+                    result[field] = number / 2
+        elif field == "modulation":
+            if raw in MODULATION:
+                result[field] = raw
         elif raw in ("0", "1"):
             result[field] = ("ID Search" if raw == "1" else "ID Scan") if field == "id_mode" else raw == "1"
     return result
@@ -160,14 +205,27 @@ def prepare_details(radio, selected, record, values):
     fields(values, "Settings", (), before)
     after = {}
     for field, value in values.items():
-        if field == "quick_key":
-            maximum = DETAIL_FIELDS[command][1][field][1]
+        maximum = DETAIL_FIELDS[command][1][field][1]
+        if field in ("quick_key", "startup_key"):
             if value != "none" and (not isinstance(value, str) or
                                     not re.fullmatch(r"[0-9]{1,2}", value) or int(value) > maximum):
-                raise ValueError(f"Choose a quick key from 0 to {maximum} or None")
+                raise ValueError(f"Choose a {field.replace('_', ' ')} from 0 to {maximum} or None")
             value = "none" if value == "none" else str(int(value))
-        elif field == "locked":
+        elif field in ("locked", "attenuation", "gps_enabled"):
             value = checked_boolean(value)
+        elif field in COORDINATES:
+            decimal = site_decimal(value, field, maximum)
+            value = read_coordinate(wire_coordinate(decimal, *COORDINATES[field]), field, maximum)
+        elif field == "hold_seconds":
+            value = integer(value, "Hold time", 0, maximum)
+        elif field == "range":
+            distance = site_decimal(str(value), "range", maximum)
+            if distance < Decimal("0.5") or distance % Decimal("0.5"):
+                raise ValueError("Site range must be 0.5 to 125 in steps of 0.5")
+            value = float(distance)
+        elif field == "modulation":
+            if value not in MODULATION:
+                raise ValueError("Choose Auto, FM, or NFM")
         elif value not in ("ID Scan", "ID Search"):
             raise ValueError("Choose ID Scan or ID Search")
         if value != before[field]:
@@ -191,8 +249,16 @@ def save_details(radio, plan):
         args[9] = site[16]
     for field, value in plan["after"].items():
         position = positions[field][0] - (command != "TRN")
-        if field == "quick_key":
+        if command == "SIF":
+            position = SITE_WRITE_POSITIONS[field]
+        if field in ("quick_key", "startup_key"):
             args[position] = "." if value == "none" else value
+        elif field in COORDINATES:
+            args[position] = wire_coordinate(value, *COORDINATES[field])
+        elif field == "range":
+            args[position] = int(value * 2)
+        elif field == "modulation":
+            args[position] = value
         elif field == "id_mode":
             args[position] = int(value == "ID Search")
         else:
@@ -204,9 +270,13 @@ def save_details(radio, plan):
             raise ScannerError(f"Scanner declined the settings write for site {key}. "
                                f"Reload the site to confirm its values. ({error})") from error
         raise
-    actual = read_details(command, radio.ask(command, key, minimum=5 if command != "TRN" else 1))
-    if any(actual.get(field) != value for field, value in plan["after"].items()):
-        raise ScannerError("The scanner returned different settings after saving. Reload the selection.")
+    minimum = max(positions[field][0] for field in plan["after"]) + 1
+    actual = read_details(command, radio.ask(command, key, minimum=minimum))
+    mismatches = [field.replace("_", " ") for field, value in plan["after"].items()
+                  if actual.get(field) != value]
+    if mismatches:
+        raise ScannerError("The scanner did not confirm these settings: "
+                           + ", ".join(mismatches) + ". Reload the selection.")
 
 
 def read_memory(radio, selected=None):

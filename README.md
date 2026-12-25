@@ -81,7 +81,7 @@ Use **Scanner keypad** for **Menu**, **Func**, **Lockout**, **Select / Knob**, *
 
 Use **Read volume** to load the slider, or use **−** and **+** to adjust the scanner volume one step. In **System / site quick key**, enter an assigned key from 0 to 99 and choose **Check**, **Turn on**, or **Turn off**. This applies to all systems and sites assigned to that key. Quick key reads and changes briefly enter programming mode before the app resumes scanning.
 
-Under **Manage scanner memory**, select a saved P25 Standard or MotoTRBO system and choose **Edit system settings** to switch between ID Scan and ID Search. Select a site and choose **Edit site settings** to assign or clear its quick key or change its lockout. Conventional systems and saved groups also expose their quick key and lockout. For an assigned site, use the live **System / site quick key** panel to check whether its key is enabled. Preview each memory edit before saving.
+Under **Manage scanner memory**, select a saved P25 Standard or MotoTRBO system and choose **Edit system settings** to switch between ID Scan and ID Search. Select a site and choose **Edit site settings** to change its quick key, lockout, hold time, startup key, attenuation, modulation, or GPS location and range. The browser displays the settings reported for that site type. Use signed decimal degrees for GPS coordinates and the scanner’s configured distance units for range. Conventional systems and saved groups also expose their quick key and lockout. For an assigned site, use the live **System / site quick key** panel to check whether its key is enabled. Preview each memory edit before saving.
 
 If the scanner refuses a direct site quick-key write, choose the desired key under **Edit site settings**, then select **Assign quick key using scanner menu**. Follow the live keypad guide, save using the scanner menu, and select **Verify saved key** to read back that same site.
 
@@ -160,7 +160,7 @@ For the first hardware test, use **Read DMR systems** and open an existing site.
 
 Select **Scanner settings**, then **Read scanner settings**. Change the fields you need and select **Save changed settings**. The app sends only changed fields and verifies each saved value against the scanner's reply.
 
-Available settings are volume, squelch, contrast, backlight trigger and brightness, key beep, key lock, key safe, priority scan mode and timing, display mode, control channel logging, global attenuation, P25 low-pass filter, and unit ID display.
+Available settings are volume, squelch, contrast, backlight trigger and brightness, key beep, key lock, key safe, priority scan mode and timing, display mode, control channel logging, global attenuation, P25 low-pass filter, unit ID display, and the four lines of the power-on message. Each power-on message line supports up to 16 printable ASCII characters without commas. Clear a line to restore its factory text, and power-cycle the scanner to see the saved message.
 
 The scanner’s USB serial port can only serve one program at a time. If you run the MBNet touchscreen collector on the same Pi, temporarily pause it before using the programmer and resume it when finished:
 

@@ -1,7 +1,13 @@
 """Allowlisted scanner settings with request validation and readback."""
 
-from scanner import ScannerError
+import re
+
+from scanner import Rejected, ScannerError
 from trunk import fields
+
+
+OPENING_LINES = tuple(f"opening_line_{number}" for number in range(1, 5))
+OPENING_TEXT = re.compile(r"[\x20-\x2b\x2d-\x7e]{0,16}")
 
 
 # Each command lists its argument slots. None denotes a reserved slot.
@@ -14,6 +20,7 @@ COMMANDS = {
     "PRI": ("priority_mode", "priority_max_channels", "priority_interval"),
     "SCN": ("display_mode", None, "control_channel_logging", "global_attenuation", None,
             "p25_low_pass", "display_unit_id") + (None,) * 14,
+    "OMS": OPENING_LINES,
 }
 VALUES = {
     "volume": range(16), "squelch": range(16), "contrast": range(1, 16),
@@ -45,10 +52,14 @@ for key in ("key_lock", "key_safe", "global_attenuation", "p25_low_pass", "displ
 
 
 def validate_settings(values):
-    fields(values, "Settings", (), VALUES)
+    fields(values, "Settings", (), (*VALUES, *OPENING_LINES))
     if not values:
         raise ValueError("Change at least one setting")
     for key, value in values.items():
+        if key in OPENING_LINES:
+            if not isinstance(value, str) or OPENING_TEXT.fullmatch(value) is None:
+                raise ValueError("Opening message lines allow up to 16 printable ASCII characters without commas")
+            continue
         choices = VALUES[key]
         if type(value) is not type(choices[0]) or value not in choices:
             raise ValueError(f"Invalid value for {LABELS[key]}")
@@ -60,6 +71,11 @@ def get_command(radio, command, slots):
     data = {}
     for key, value in zip(slots, result):
         if not key:
+            continue
+        if key in OPENING_LINES:
+            raw = value.rstrip(" ")
+            if OPENING_TEXT.fullmatch(raw) is not None:
+                data[key] = raw
             continue
         raw = value.strip()
         if isinstance(VALUES[key][0], int):
@@ -75,11 +91,18 @@ def get_command(radio, command, slots):
 def read_settings(radio):
     values = {}
     for command, slots in COMMANDS.items():
-        values.update(get_command(radio, command, slots))
-    return [{ "key": key, "label": LABELS[key], "value": value,
-               "choices": [{"value": item, "label": CHOICE_LABELS.get(key, {}).get(item, str(item))}
-                           for item in VALUES[key]]}
-            for key, value in values.items()]
+        try:
+            values.update(get_command(radio, command, slots))
+        except Rejected:
+            if command != "OMS":
+                raise
+    settings = [{"key": key, "label": LABELS[key], "value": value,
+                 "choices": [{"value": item, "label": CHOICE_LABELS.get(key, {}).get(item, str(item))}
+                             for item in VALUES[key]]}
+                for key, value in values.items() if key in VALUES]
+    settings.extend({"key": key, "label": f"Power-on message line {number}", "value": values[key],
+                     "max_length": 16} for number, key in enumerate(OPENING_LINES, 1) if key in values)
+    return settings
 
 
 def write_settings(radio, changes):
@@ -88,11 +111,17 @@ def write_settings(radio, changes):
         requested = {key: changes[key] for key in slots if key in changes}
         if not requested:
             continue
-        radio.set(command, *(requested.get(key, "") for key in slots))
+        if command == "OMS":
+            # A space resets a line to its factory message. An empty slot leaves it unchanged.
+            requested = {key: value.rstrip(" ") for key, value in requested.items()}
+        args = [(" " if command == "OMS" and key in requested and not requested[key]
+                 else requested.get(key, "")) for key in slots]
+        radio.set(command, *args)
         confirmed = get_command(radio, command, slots)
-        if any(confirmed.get(key) != value for key, value in requested.items()):
+        if any(key not in confirmed or (confirmed[key] != value and (command != "OMS" or value))
+               for key, value in requested.items()):
             raise ScannerError(f"{command}: a saved setting differs from readback. Reload settings.")
-        applied.update(requested)
+        applied.update({key: confirmed[key] for key in requested})
     return applied
 
 def adjust_volume(radio, level=None, step=None):

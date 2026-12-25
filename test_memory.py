@@ -177,11 +177,43 @@ class MemoryTests(unittest.TestCase):
         selection = {"system": 1, "section": "sites", "container": 2}
         result = read_memory(radio, selection)
         self.assertTrue(result["containers"][0]["locked"])
-        self.assertEqual(result["container"]["details"], {"quick_key": "none", "locked": True})
+        self.assertEqual(result["container"]["details"], {
+            "quick_key": "none", "locked": True, "attenuation": False,
+            "hold_seconds": 0, "startup_key": "none",
+        })
         operation = validate_operation({"action": "save-details", "selection": selection,
                                         "values": {"quick_key": "10", "locked": False}})
         plan = prepare_operation(radio, operation)
         self.assertEqual(apply_operation(radio, operation, plan)["title"], "North")
+
+    def test_saved_site_gps_and_attenuation_write_verified_in_place(self):
+        before = site_reply(channel="0") + ",1,.,39052400N,094221200W,30,0"
+        after = site_reply(channel="0").replace("AUTO,0", "AUTO,1").replace(".,0,0", ".,7,0")
+        after += ",1,4,39300000N,094150000W,15,1"
+        wire = ",".join(["SIF", "2", "North", ".", "7", "0", "AUTO", "1", "1", "", "", "4",
+                         "39300000N", "094150000W", "15", "1", *[""] * 5])
+        radio = self.use_radio([("SIF,2", before)] * 4 + [(wire, "SIF,OK"), ("SIF,2", after)])
+        radio.systems = Mock(return_value=[(1, system_record("P25S", "MARRS"))])
+        selection = {"system": 1, "section": "sites", "container": 2}
+        settings = read_memory(radio, selection)["container"]["details"]
+        self.assertEqual((settings["latitude"], settings["longitude"], settings["range"]), ("39.09", "-94.37", 15))
+        operation = validate_operation({"action": "save-details", "selection": selection,
+                                        "values": {"latitude": "39.50000001", "longitude": "-94.25",
+                                                   "range": 7.5, "gps_enabled": True, "attenuation": True,
+                                                   "hold_seconds": 7, "startup_key": "4"}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["after"]["latitude"], "39.5")
+        self.assertEqual(apply_operation(radio, operation, plan)["title"], "North")
+
+    def test_site_rejects_modulation_when_scanner_reports_it_unavailable(self):
+        reply = site_reply(channel="0").replace("AUTO", "")
+        radio = self.use_radio([("SIF,2", reply)])
+        radio.systems = Mock(return_value=[(1, system_record("P25S", "MARRS"))])
+        operation = validate_operation({"action": "save-details",
+                                        "selection": {"system": 1, "section": "sites", "container": 2},
+                                        "values": {"modulation": "FM"}})
+        with self.assertRaisesRegex(ValueError, "modulation"):
+            prepare_operation(radio, operation)
 
     def test_group_quick_keys_above_nine_are_rejected(self):
         radio = self.use_radio([("GIN,2", "GIN,C,Weather,.,0,0,0,1,3,3,1")])

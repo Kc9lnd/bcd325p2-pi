@@ -14,10 +14,14 @@ const memRows = element("mem-rows");
 const memDeleteList = element("mem-delete-list");
 const memSectionNames = {channels: "Channel groups", sites: "Sites", talkgroups: "Talkgroup groups"};
 const memFieldNames = {name: "Name", mhz: "Frequency (MHz)", id: "Talkgroup ID",
-  quick_key: "Quick key", id_mode: "Talkgroup mode", modulation: "Modulation", audio: "Audio type", locked: "Locked out", priority: "Priority"};
+  quick_key: "Quick key", id_mode: "Talkgroup mode", modulation: "Modulation", audio: "Audio type", locked: "Locked out", priority: "Priority",
+  latitude: "Latitude", longitude: "Longitude", range: "GPS range (scanner units)",
+  gps_enabled: "Use GPS location", attenuation: "Attenuation", hold_seconds: "Hold time (seconds)",
+  startup_key: "Startup key"};
 let memView = null;
 let memPending = null;
 let memDraft = null;
+let memInitialDetails = null;
 let memRevision = 0;
 let quickKeyGuide = null;
 
@@ -34,6 +38,7 @@ function memClearPreview() {
 
 function memCloseEditor() {
   memDraft = null;
+  memInitialDetails = null;
   memEditor.hidden = true;
   memClearPreview();
 }
@@ -237,9 +242,11 @@ function memControl(key, value) {
   label.textContent = memFieldNames[key];
   label.htmlFor = `mem-field-${key}`;
   const maximum = memDraft?.selection.container && memDraft.selection.section !== "sites" ? 9 : 99;
-  const modes = {modulation: ["AUTO", "AM", "FM", "NFM", "WFM", "FMB"], audio: ["all", "analog", "digital"],
+  const siteSettings = memDraft?.action === "save-details" && memDraft.selection.section === "sites";
+  const modes = {modulation: siteSettings ? ["AUTO", "FM", "NFM"] : ["AUTO", "AM", "FM", "NFM", "WFM", "FMB"], audio: ["all", "analog", "digital"],
     id_mode: ["ID Scan", "ID Search"]};
   if (key === "quick_key") modes.quick_key = ["none", ...Array.from({length: maximum + 1}, (_, i) => String(i))];
+  if (key === "startup_key") modes.startup_key = ["none", ...Array.from({length: 10}, (_, i) => String(i))];
   const choices = modes[key];
   const field = document.createElement(choices ? "select" : "input");
   field.id = label.htmlFor;
@@ -251,13 +258,10 @@ function memControl(key, value) {
     field.type = "checkbox";
     field.checked = value;
   } else {
-    field.type = key === "id" ? "number" : "text";
-    if (key === "id") {
-      field.min = "1";
-      field.max = "65535";
-      field.step = "1";
-    }
-    if (key === "mhz") field.inputMode = "decimal";
+    const limits = {id: [1, 65535, 1], hold_seconds: [0, 255, 1], range: [0.5, 125, 0.5]};
+    field.type = limits[key] ? "number" : "text";
+    if (limits[key]) [field.min, field.max, field.step] = limits[key];
+    if (["mhz", "latitude", "longitude"].includes(key)) field.inputMode = "decimal";
     if (key === "name") field.maxLength = 16;
     field.value = value ?? "";
     field.required = true;
@@ -269,10 +273,12 @@ function memControl(key, value) {
 function memOpenEditor(operation, title, values) {
   memCloseEditor();
   memDraft = operation;
+  memInitialDetails = operation.action === "save-details" ? values : null;
   element("mem-editor-title").textContent = title;
   memFields.replaceChildren(...Object.entries(values).map(([key, value]) => memControl(key, value)));
   element("mem-key-via-menu").hidden = operation.action !== "save-details"
     || operation.selection.section !== "sites" || !Object.hasOwn(values, "quick_key");
+  element("mem-site-editor-help").hidden = operation.action !== "save-details" || operation.selection.section !== "sites";
   memEditor.hidden = false;
   memFields.querySelector("input, select")?.focus();
 }
@@ -389,8 +395,9 @@ memEditor.addEventListener("submit", event => {
   if (!memDraft || operationActive) return;
   const values = {};
   for (const field of memFields.querySelectorAll("input, select")) {
-    values[field.name] = field.type === "checkbox" ? field.checked :
+    const value = field.type === "checkbox" ? field.checked :
       field.type === "number" ? field.valueAsNumber : field.value.trim();
+    if (memInitialDetails?.[field.name] !== value) values[field.name] = value;
   }
   memRequestPreview({...memDraft, values});
 });

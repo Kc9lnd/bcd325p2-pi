@@ -418,13 +418,18 @@ element("read-settings").addEventListener("click", () => {
     const grid = document.createDocumentFragment();
     for (const setting of settings) {
       const field = document.createElement("div");
-      const select = document.createElement("select");
+      const select = document.createElement(setting.choices ? "select" : "input");
       select.id = `setting-${setting.key}`;
       const label = document.createElement("label");
       label.htmlFor = select.id;
       label.textContent = setting.label;
-      for (const choice of setting.choices) {
-        select.append(new Option(choice.label, choice.value));
+      if (setting.choices) {
+        for (const choice of setting.choices) select.append(new Option(choice.label, choice.value));
+      } else {
+        select.type = "text";
+        select.maxLength = setting.max_length;
+        select.placeholder = "Blank restores the default";
+        select.setAttribute("autocomplete", "off");
       }
       select.value = setting.value;
       field.append(label, select);
@@ -441,7 +446,7 @@ settingsForm.addEventListener("submit", event => {
   const changes = {};
   for (const setting of settings) {
     const selected = element(`setting-${setting.key}`).value;
-    const value = setting.choices.find(choice => String(choice.value) === selected).value;
+    const value = setting.choices ? setting.choices.find(choice => String(choice.value) === selected).value : selected.replace(/ +$/, "");
     if (value !== setting.value) changes[setting.key] = value;
   }
   const count = Object.keys(changes).length;
@@ -453,7 +458,10 @@ settingsForm.addEventListener("submit", event => {
   run(settingsStatus, "Saving and verifying scanner settings…", async () => {
     const { saved } = await (await request("settings-save", { changes })).json();
     for (const setting of settings) {
-      if (Object.hasOwn(saved, setting.key)) setting.value = saved[setting.key];
+      if (Object.hasOwn(saved, setting.key)) {
+        setting.value = saved[setting.key];
+        element(`setting-${setting.key}`).value = setting.value;
+      }
     }
     showStatus(settingsStatus, "Settings saved.");
   });
