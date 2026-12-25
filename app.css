@@ -195,6 +195,21 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 .scanner-indicators { margin-top: 7px; color: #b4d4ad; font-size: 0.83em; }
 .live-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .live-keys button { padding-inline: 8px; }
+.live-keypad { margin-top: 12px; }
+.live-keypad summary {
+  width: fit-content;
+  padding: 10px 0;
+  color: var(--accent);
+  font-weight: 650;
+  cursor: pointer;
+}
+.keypad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.keypad-grid button { padding-inline: 6px; }
 #live-status:empty, #live-key-status:empty { display: none; }
 
 @media (max-width: 620px) {

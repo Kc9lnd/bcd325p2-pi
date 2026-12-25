@@ -13,7 +13,20 @@ import sys
 
 MODEL = "BCD325P2"
 SERIAL_INSTALL = "Install Python serial support with: sudo apt install python3-serial"
-LIVE_KEYS = {"scan": "S", "hold": "H", "previous": "<", "next": ">"}
+LIVE_KEYS = {
+    "scan": "S",
+    "hold": "H",
+    "previous": "<",
+    "next": ">",
+    "menu": "M",
+    "function": "F",
+    "lockout": "L",
+    "scroll-press": "^",
+    "light": "P",
+    "decimal-no": ".",
+    "enter-yes": "E",
+    **{digit: digit for digit in "0123456789"},
+}
 BAUD_RATES = (4800, 9600, 19200, 38400, 57600, 115200)
 MODES = ("AUTO", "AM", "FM", "NFM", "WFM", "FMB")
 AUDIO = {"all": "0", "analog": "1", "digital": "2"}

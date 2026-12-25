@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.6.3</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.7.0</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -36,6 +36,30 @@
             <button type="button" data-live-key="previous">Previous</button>
             <button type="button" data-live-key="next">Next</button>
           </div>
+          <details class="live-keypad">
+            <summary>Scanner keypad</summary>
+            <div class="keypad-grid" role="group" aria-label="Function keys">
+              <button type="button" data-live-key="menu">Menu</button>
+              <button type="button" data-live-key="function">Func</button>
+              <button type="button" data-live-key="lockout">Lockout</button>
+              <button type="button" data-live-key="scroll-press">Press knob</button>
+              <button type="button" data-live-key="light">Light</button>
+            </div>
+            <div class="keypad-grid" role="group" aria-label="Numeric keypad">
+              <button type="button" data-live-key="1">1</button>
+              <button type="button" data-live-key="2">2</button>
+              <button type="button" data-live-key="3">3</button>
+              <button type="button" data-live-key="4">4</button>
+              <button type="button" data-live-key="5">5</button>
+              <button type="button" data-live-key="6">6</button>
+              <button type="button" data-live-key="7">7</button>
+              <button type="button" data-live-key="8">8</button>
+              <button type="button" data-live-key="9">9</button>
+              <button type="button" data-live-key="decimal-no">. / No</button>
+              <button type="button" data-live-key="0">0</button>
+              <button type="button" data-live-key="enter-yes">Enter / Yes</button>
+            </div>
+          </details>
           <p id="live-status" role="status"></p>
           <p id="live-key-status" role="status"></p>
         </div>

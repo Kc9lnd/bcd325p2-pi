@@ -170,6 +170,27 @@ class WebTests(unittest.TestCase):
         self.assertTrue(result["receiving"])
         self.assertTrue(result["battery_low"])
 
+    def test_expanded_keypad_sends_only_named_short_presses(self):
+        keys = [
+            ("menu", "M"), ("function", "F"), ("lockout", "L"), ("scroll-press", "^"),
+            ("light", "P"), ("decimal-no", "."), ("enter-yes", "E"),
+            *((digit, digit) for digit in "0123456789"),
+        ]
+        exchanges = [(f"KEY,{code},P", "KEY,OK") for _, code in keys]
+        port = SerialScript(exchanges)
+        scanner = Scanner(port)
+        for action, _ in keys:
+            with self.subTest(action=action):
+                self.radio.run.return_value = {"sent": action}
+                self.assertEqual(self.call("/api/live-key", {"key": action})[0], 200)
+                self.radio.run.assert_called_with("live-key", action)
+                scanner.press_live_key(action)
+        self.assertFalse(port.exchanges)
+        self.radio.run.reset_mock()
+        self.assertEqual(self.call("/api/live-key", {"key": "P,L"})[0], 400)
+        self.assertEqual(self.call("/api/live-key", {"key": 0})[0], 400)
+        self.radio.run.assert_not_called()
+
     def test_display_error_still_reports_identified_usb_device(self):
         port = SerialScript([
             ("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07"),

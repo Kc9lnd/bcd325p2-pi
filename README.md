@@ -77,6 +77,8 @@ The new system is locked out while channels are being added, then unlocked on su
 
 The panel at the top of the browser mirrors the scanner display and shows signal level when reported. Use **Scan**, **Hold / Resume**, **Previous**, and **Next** as you would use the scanner's Scan and Hold keys and scroll knob. Their effect follows the current mode on the radio.
 
+Open **Scanner keypad** for **Menu**, **Func**, **Lockout**, **Press knob**, **Light**, the ten digits, **. / No**, and **Enter / Yes**. Each button sends one short press. To navigate the scanner menu, use **Previous** and **Next** to scroll, and **Enter / Yes** or **Press knob** to select.
+
 Live refresh pauses when the tab is in the background or during a programming operation. Clear **Live refresh** to leave the last screen displayed. If another service is using the serial port, pause that service before using the panel.
 
 ## Import sites and talkgroups from RadioReference
