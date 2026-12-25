@@ -1,11 +1,11 @@
-"""Browse and modify one chosen scanner memory record at a time."""
+"""Browse and modify selected scanner memory records."""
 from hashlib import sha256
 import json
 import re
 
 from dmr import row_from_reply
 from scanner import AUDIO, MODES, Rejected, ScannerError, display_mhz, frequency, name
-from trunk import SITE_SET_FIELDS, TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, fields, frequency_entry, integer
+from trunk import SITE_SET_FIELDS, TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, entries, fields, frequency_entry, integer
 
 SYSTEMS = {"CNV": "Conventional", "P25S": "P25 Standard", "TRBO": "MotoTRBO DMR"}
 CONTAINERS = {
@@ -278,16 +278,42 @@ def delete_plan(radio, selected, record):
 
 def validate_operation(data):
     fields(data, "Operation", ("action", "selection"), ("values",))
-    if data["action"] not in ("delete", "rename", "save-row", "save-details"):
+    if data["action"] not in ("delete", "delete-frequencies", "rename", "save-row", "save-details"):
         raise ValueError("Unknown memory operation")
     result = {"action": data["action"], "selection": selector(data["selection"])}
-    if result["action"] != "delete":
+    if result["action"] == "delete-frequencies":
+        selected = result["selection"]
+        if selected.get("section") != "sites" or "container" not in selected or "row" in selected:
+            raise ValueError("Select one site for frequency deletion")
+        values = data.get("values")
+        fields(values, "Frequency deletion", ("rows",), ())
+        rows = [memory_index(key) for key in entries(values["rows"], "Selected frequencies", 1000)]
+        if len(rows) < 2 or len(rows) != len(set(rows)):
+            raise ValueError("Select at least two distinct frequencies")
+        result["values"] = {"rows": rows}
+    elif result["action"] != "delete":
         values = data.get("values")
         if not isinstance(values, dict):
             raise ValueError("Provide the values to save")
         result["values"] = values
     return result
 
+
+def selected_site_rows(radio, selected, record):
+    system, site = selected["system"], selected["container"]
+    _, container, kind = get_item(containers(radio, system, record, "sites"), site, "site")
+    return container, dict(get_rows(radio, system, site, container, kind))
+
+
+def frequency_delete_plan(radio, selected, record, keys):
+    site, rows = selected_site_rows(radio, selected, record)
+    if any(key not in rows for key in keys):
+        raise ScannerError("A frequency is no longer in the selected site. Reload the selection.")
+    targets = [(key, rows[key]) for key in keys]
+    return {"action": "delete-frequencies", "system": record[1], "system_index": selected["system"],
+            "title": site[1], "index": selected["container"],
+            "rows": [{"index": key, "mhz": stored_frequency(row[0])} for key, row in targets],
+            "signature": content_signature([selected, record[:2], site, targets])}
 
 def prepare_operation(radio, operation):
     selected = operation["selection"]
@@ -299,6 +325,8 @@ def prepare_operation(radio, operation):
     action = operation["action"]
     if action == "delete":
         return delete_plan(radio, selected, record)
+    if action == "delete-frequencies":
+        return frequency_delete_plan(radio, selected, record, operation["values"]["rows"])
     if action == "save-details":
         return prepare_details(radio, selected, record, operation["values"])
     if action == "rename":
@@ -400,12 +428,32 @@ def delete_record(radio, selected):
         raise ScannerError("The scanner still lists the row after deletion")
 
 
+def delete_frequencies(radio, selected, plan):
+    acknowledged = 0
+    try:
+        for row in plan["rows"]:
+            radio.set("DCH", row["index"])
+            acknowledged += 1
+        record = get_system(radio, selected["system"])
+        _, remaining = selected_site_rows(radio, selected, record)
+    except (ScannerError, OSError) as error:
+        raise ScannerError(
+            f"Scanner acknowledged {acknowledged} of {len(plan['rows'])} deletes before verification stopped. "
+            f"Reload the site to check what remains. ({error})"
+        ) from error
+    still_listed = [row["index"] for row in plan["rows"] if row["index"] in remaining]
+    if still_listed:
+        raise ScannerError("The scanner still lists frequency indices "
+                           + ", ".join(map(str, still_listed)) + ". Reload the site to check what remains.")
+
 def apply_operation(radio, operation, expected):
     plan = prepare_operation(radio, operation)
     if plan != expected:
         raise ScannerError("The scanner data changed after preview. Review a new preview before writing.")
     if plan["action"] == "delete":
         delete_record(radio, operation["selection"])
+    elif plan["action"] == "delete-frequencies":
+        delete_frequencies(radio, operation["selection"], plan)
     elif plan["action"] == "rename":
         selected = operation["selection"]
         command, count = ("SIN", 22) if plan["kind"] == "system" else (

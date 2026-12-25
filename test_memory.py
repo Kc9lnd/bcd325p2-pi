@@ -63,6 +63,41 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ScannerError, "changed after preview"):
             apply_operation(radio, operation, plan)
 
+    def test_bulk_site_frequency_delete_preserves_unselected_frequency(self):
+        site = site_reply().rsplit(",", 1)[0] + ",5"
+        before = [("SIF,2", site), ("TFQ,3", "TFQ,08510500,,0,0,4,1,2"),
+                  ("TFQ,4", "TFQ,08513250,,0,3,5,1,2"), ("TFQ,5", "TFQ,08516000,,0,4,0,1,2")]
+        radio = self.use_radio(before * 2 + [
+            ("DCH,3", "DCH,OK"), ("DCH,5", "DCH,OK"),
+            ("SIF,2", site_reply(channel="4")), ("TFQ,4", "TFQ,08513250,,0,0,0,1,2"),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("P25S", "MARRS"))])
+        operation = validate_operation({"action": "delete-frequencies",
+                                        "selection": {"system": 1, "section": "sites", "container": 2},
+                                        "values": {"rows": [3, 5]}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["rows"], [{"index": 3, "mhz": "851.0500"}, {"index": 5, "mhz": "851.6000"}])
+        self.assertEqual(apply_operation(radio, operation, plan)["action"], "delete-frequencies")
+
+    def test_bulk_site_frequency_delete_rejects_changed_preview_and_reports_partial_write(self):
+        site = site_reply().rsplit(",", 1)[0] + ",4"
+        before = [("SIF,2", site), ("TFQ,3", "TFQ,08510500,,0,0,4,1,2"),
+                  ("TFQ,4", "TFQ,08513250,,0,3,0,1,2")]
+        changed = before[:2] + [("TFQ,4", "TFQ,08516000,,0,3,0,1,2")]
+        radio = self.use_radio(before + changed * 3 + [
+            ("DCH,3", "DCH,OK"), ("DCH,4", "DCH,NG"),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("P25S", "MARRS"))])
+        operation = validate_operation({"action": "delete-frequencies",
+                                        "selection": {"system": 1, "section": "sites", "container": 2},
+                                        "values": {"rows": [3, 4]}})
+        plan = prepare_operation(radio, operation)
+        with self.assertRaisesRegex(ScannerError, "changed after preview"):
+            apply_operation(radio, operation, plan)
+        plan = prepare_operation(radio, operation)
+        with self.assertRaisesRegex(ScannerError, "acknowledged 1 of 2"):
+            apply_operation(radio, operation, plan)
+
     def test_protected_system_cannot_be_deleted(self):
         radio = self.use_radio([])
         radio.systems = Mock(return_value=[(1, system_record("P25S", "Protected", protected="1"))])

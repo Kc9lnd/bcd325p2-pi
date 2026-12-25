@@ -8,6 +8,10 @@ const memEditor = element("mem-editor");
 const memPreview = element("mem-preview");
 const memApply = element("mem-apply");
 const memFields = element("mem-fields");
+const memDeleteSelected = element("mem-delete-selected");
+const memSelectAll = element("mem-select-all");
+const memRows = element("mem-rows");
+const memDeleteList = element("mem-delete-list");
 const memSectionNames = {channels: "Channel groups", sites: "Sites", talkgroups: "Talkgroup groups"};
 const memFieldNames = {name: "Name", mhz: "Frequency (MHz)", id: "Talkgroup ID",
   quick_key: "Quick key", id_mode: "Talkgroup mode", modulation: "Modulation", audio: "Audio type", locked: "Locked out", priority: "Priority"};
@@ -144,12 +148,56 @@ function memButton(title, onClick, danger = false) {
   return button;
 }
 
+function memFrequencyChecks() {
+  return Array.from(memRows.querySelectorAll("input[type=checkbox]"));
+}
+
+function memUpdateFrequencySelection() {
+  const checks = memFrequencyChecks();
+  const count = checks.filter(check => check.checked).length;
+  memSelectAll.checked = checks.length > 0 && count === checks.length;
+  memSelectAll.indeterminate = count > 0 && count < checks.length;
+  memDeleteSelected.disabled = count === 0;
+  memDeleteSelected.textContent = count ? `Preview deletion (${count} selected)` : "Preview selected frequency deletions";
+}
+
+memSelectAll.addEventListener("change", () => {
+  for (const check of memFrequencyChecks()) check.checked = memSelectAll.checked;
+  memUpdateFrequencySelection();
+  memClearPreview();
+});
+
+memRows.addEventListener("change", event => {
+  if (event.target.type !== "checkbox") return;
+  memUpdateFrequencySelection();
+  memClearPreview();
+});
+
+memDeleteSelected.addEventListener("click", () => {
+  if (operationActive) return;
+  const rows = memFrequencyChecks().filter(check => check.checked).map(check => Number(check.value));
+  const selection = memSelection();
+  if (rows.length === 1) memDelete({...selection, row: rows[0]});
+  if (rows.length < 2) return;
+  memCloseEditor();
+  memRequestPreview({action: "delete-frequencies", selection, values: {rows}});
+});
+
 function memRenderRows() {
   const rows = document.createDocumentFragment();
   const {container, system} = memView;
   const editable = !container.kind.startsWith("dmr_");
+  const selectable = !system.protected && ["frequency", "dmr_frequency"].includes(container.kind);
+  element("mem-select-heading").hidden = memDeleteSelected.hidden = !selectable || !container.rows.length;
   for (const item of container.rows) {
     const row = document.createElement("tr");
+    if (selectable) {
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.value = item.index;
+      check.setAttribute("aria-label", item.mhz ? `Select ${item.mhz} MHz (index ${item.index})` : `Select frequency index ${item.index}`);
+      row.insertCell().append(check);
+    }
     row.insertCell().textContent = item.name || (item.mhz ? "Site frequency" : "Unnamed entry");
     row.insertCell().textContent = memRowDetails(item);
     row.insertCell().textContent = item.index;
@@ -160,7 +208,8 @@ function memRenderRows() {
     }
     rows.append(row);
   }
-  element("mem-rows").replaceChildren(rows);
+  memRows.replaceChildren(rows);
+  memUpdateFrequencySelection();
   element("mem-add-row").hidden = !editable;
   element("mem-container-settings").hidden = !Object.keys(container.details).length;
   element("mem-container-settings").textContent =
@@ -359,7 +408,19 @@ function memRequestPreview(operation) {
     const plan = await (await request("memory-preview", {operation})).json();
     if (revision !== memRevision) return;
     const rows = document.createDocumentFragment();
-    if (plan.action === "delete") {
+    const batch = plan.action === "delete-frequencies";
+    const deletion = batch || plan.action === "delete";
+    memDeleteList.replaceChildren();
+    memDeleteList.hidden = !batch;
+    if (batch) {
+      element("mem-summary").textContent =
+        `Delete ${plan.rows.length} frequencies from “${plan.title}” (site index ${plan.index}) in ${plan.system}. This cannot be undone in the app.`;
+      for (const row of plan.rows) {
+        const item = document.createElement("li");
+        item.textContent = row.mhz ? `${row.mhz} MHz · index ${row.index}` : `Frequency index ${row.index}`;
+        memDeleteList.append(item);
+      }
+    } else if (deletion) {
       element("mem-summary").textContent =
         `Delete ${plan.kind} “${plan.title}” (index ${plan.index}) from ${plan.system} (system index ${plan.system_index}). ` +
         (plan.descendants ? `This also deletes ${plan.descendants} contained entries. ` : "") +
@@ -376,26 +437,40 @@ function memRequestPreview(operation) {
       }
     }
     element("mem-changes").replaceChildren(rows);
-    element("mem-changes-wrap").hidden = plan.action === "delete";
-    memApply.textContent = plan.action === "delete" ? "Delete from scanner" : "Save to scanner";
-    memApply.className = plan.action === "delete" ? "danger" : "primary";
+    element("mem-changes-wrap").hidden = deletion;
+    memApply.textContent = deletion ? "Delete from scanner" : "Save to scanner";
+    memApply.className = deletion ? "danger" : "primary";
     memPending = {operation, plan};
     memPreview.hidden = false;
     showStatus(memStatus, "Review the change below.");
   });
 }
 
-memApply.addEventListener("click", () => {
+memApply.addEventListener("click", async () => {
   if (operationActive || !memPending) return;
   const payload = memPending;
   const plan = payload.plan;
   if (plan.action === "delete" &&
       !window.confirm(`Permanently delete ${plan.kind} “${plan.title}” (index ${plan.index})?`)) return;
-  run(memStatus, "Applying the confirmed change…", async () => {
-    await request("memory-save", payload);
+  const batch = plan.action === "delete-frequencies";
+  if (batch && !window.confirm(`Permanently delete ${plan.rows.length} frequencies from “${plan.title}”?`)) return;
+  await run(memStatus, "Applying the confirmed change…", async () => {
+    if (batch) memClearPreview();
+    try {
+      await request("memory-save", payload);
+    } catch (error) {
+      if (batch) {
+        element("mem-container-actions").hidden = true;
+        element("mem-table-wrap").hidden = true;
+        memContainer.value = "";
+        throw new Error(`${error.message} Select the site again to reload its frequencies.`);
+      }
+      throw error;
+    }
     memCloseEditor();
     const selection = payload.operation.selection;
-    const message = plan.action === "delete" ? "Deletion verified on the scanner." : "Change verified on the scanner.";
+    const message = batch ? `Deleted ${plan.rows.length} frequencies. Readback verified.` :
+      plan.action === "delete" ? "Deletion verified on the scanner." : "Change verified on the scanner.";
     if (plan.action === "save-details" && !selection.container) {
       const {system} = await (await request("memory", {selection})).json();
       memView.system = system;
@@ -424,4 +499,5 @@ memApply.addEventListener("click", () => {
     }
     showStatus(memStatus, message);
   });
+  memUpdateFrequencySelection();
 });

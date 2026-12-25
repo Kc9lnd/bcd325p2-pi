@@ -132,6 +132,9 @@ Sites stay locked while the programmer writes and verifies frequencies and talkg
 
 Open **Manage scanner memory** and select **Read saved systems**. Choose a system, select what to browse, then open a site or group. Names, memory indices, and assigned quick keys help distinguish duplicates.
 
+To delete several frequencies from one P25 or MotoTRBO site, check their rows or use **All** in the frequency table. Select **Preview deletion**, review the exact frequencies and indices, then confirm **Delete from scanner**. The app rereads the site to verify the selected rows are gone.
+
+
 | System type | Edit in the memory browser |
 | --- | --- |
 | Conventional | Rename systems and groups. Add or edit channel name, frequency, modulation, audio type, lockout, and priority. |
