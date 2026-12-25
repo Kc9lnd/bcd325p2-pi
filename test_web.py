@@ -88,6 +88,19 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.call("/api/settings-save", {"changes": {"squelch": 2}})[0], 200)
         self.radio.run.assert_called_once_with("settings-save", {"squelch": 2})
 
+    def test_dmr_routes_validate_edits_and_require_preview(self):
+        update = {"system": 1, "site": 2, "changes": [
+            {"before": None, "after": {"mhz": "451.0250", "lcn": 7, "color": 3}},
+        ]}
+        self.assertEqual(self.call("/api/dmr-save", {"update": update})[0], 400)
+        self.assertEqual(self.call("/api/dmr-site", {"system": 1, "site": True})[0], 400)
+        self.radio.run.assert_not_called()
+        self.radio.run.return_value = {"site": "Test site", "changes": []}
+        self.assertEqual(self.call("/api/dmr-preview", {"update": update})[0], 200)
+        args = self.radio.run.call_args.args
+        self.assertEqual(args[0], "dmr-preview")
+        self.assertEqual(args[1][3][0][1]["color"], 3)
+
     def test_export_download_and_busy_response(self):
         self.radio.run.return_value = {"systems": []}
         status, headers, body = self.call("/api/export", {})

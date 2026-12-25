@@ -146,3 +146,6 @@ textarea::placeholder { color: var(--muted); }
   text-transform: none;
   letter-spacing: 0.02em;
 }
+
+#dmr-rows input { min-width: 110px; }
+#dmr-rows select { min-width: 105px; }

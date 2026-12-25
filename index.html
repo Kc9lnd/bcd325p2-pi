@@ -7,13 +7,14 @@
   <title>BCD325P2 Programmer</title>
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
+  <script src="/dmr.js" defer></script>
 </head>
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.2.2</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.3.0</span></p>
       <h1>Scanner programmer</h1>
-      <p>Program conventional and P25 trunked systems on the scanner connected to your Raspberry Pi.</p>
+      <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
 
     <section class="connection" aria-labelledby="connection-title">
@@ -27,6 +28,7 @@
     <nav class="jump-links" aria-label="Programmer sections">
       <a href="#import-title">Conventional</a>
       <a href="#p25-title">P25 trunking</a>
+      <a href="#dmr-title">DMR sites</a>
       <a href="#settings-title">Scanner settings</a>
     </nav>
 
@@ -69,7 +71,7 @@
 
       <aside class="export" aria-labelledby="export-title">
         <h2 id="export-title">Scanner memory</h2>
-        <p>Download a JSON snapshot of conventional channels and P25 Standard sites and talkgroups.</p>
+        <p>Download a JSON snapshot of conventional channels, P25 Standard sites and talkgroups, and MotoTRBO sites.</p>
         <button type="button" id="export">Export channels</button>
         <p class="feedback" id="export-status" role="status"></p>
       </aside>
@@ -105,6 +107,47 @@
           </table>
         </div>
         <button class="primary" id="p25-program" type="button">Write new P25 system</button>
+      </section>
+    </section>
+
+    <section class="import full-width" aria-labelledby="dmr-title">
+      <h2 id="dmr-title">Update MotoTRBO DMR sites</h2>
+      <p>Read the sites already on your scanner. Edit frequencies, logical channel numbers, and color codes without a file.</p>
+      <div class="actions"><button id="dmr-read" type="button">Read DMR systems</button></div>
+      <p class="feedback" id="dmr-status" role="status"></p>
+
+      <div class="settings-grid" id="dmr-picker" hidden>
+        <div><label for="dmr-system">System</label><select id="dmr-system"></select></div>
+        <div><label for="dmr-site">Site</label><select id="dmr-site" disabled></select></div>
+      </div>
+
+      <form id="dmr-form" hidden>
+        <label for="dmr-name" id="dmr-name-label" hidden>New site name</label>
+        <input id="dmr-name" type="text" maxlength="16" hidden>
+        <div class="table-scroll" tabindex="0" aria-label="Editable site frequencies">
+          <table>
+            <thead><tr><th scope="col">Frequency (MHz)</th><th scope="col">LCN</th>
+              <th scope="col">Color code</th><th scope="col">Row</th></tr></thead>
+            <tbody id="dmr-rows"></tbody>
+          </table>
+        </div>
+        <div class="actions">
+          <button id="dmr-add" type="button">Add frequency row</button>
+          <button class="primary" type="submit">Preview DMR changes</button>
+        </div>
+      </form>
+
+      <section class="preview" id="dmr-preview" hidden aria-labelledby="dmr-preview-title">
+        <h3 id="dmr-preview-title">DMR changes</h3>
+        <p id="dmr-summary"></p>
+        <div class="table-scroll" tabindex="0" aria-label="DMR frequency changes">
+          <table>
+            <thead><tr><th scope="col">Action</th><th scope="col">Current value</th>
+              <th scope="col">Value to write</th></tr></thead>
+            <tbody id="dmr-preview-rows"></tbody>
+          </table>
+        </div>
+        <button class="primary" id="dmr-save" type="button">Write DMR site changes</button>
       </section>
     </section>
 

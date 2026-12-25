@@ -183,6 +183,9 @@ class Scanner:
             if fields[0] == "P25S":
                 from trunk import snapshot_p25
                 snapshot_p25(self, system, fields[13:15])
+            if fields[0] == "TRBO":
+                from trunk import snapshot_sites
+                system["sites"] = list(snapshot_sites(self, fields[13:15]))
             if fields[0] != "CNV":
                 continue
             system["groups"] = []

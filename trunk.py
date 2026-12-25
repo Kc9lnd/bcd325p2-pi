@@ -213,16 +213,19 @@ def set_site(radio, index, site, locked):
               wire_key(site["startup_key"]), "", "", "", "", "", "", "", "", "")
 
 
-def snapshot_p25(radio, system, bounds):
-    trunk = radio.ask("TRN", system["index"], minimum=TRN_FIELD_COUNT)
-    system.update(trunk_fields=trunk, sites=[], talkgroup_groups=[])
+def snapshot_sites(radio, bounds):
     for index, data in radio.chain("SIF", *bounds, 11, 15):
         site = {"index": index, "name": data[1], "site_fields": data, "frequencies": []}
         for channel, item in radio.chain("TFQ", *data[13:15], 4, 7):
             mhz = display_mhz(item[0]) if re.fullmatch(r"[0-9]{8}", item[0]) else None
             site["frequencies"].append({"index": channel, "frequency_mhz": mhz,
                                         "frequency_fields": item})
-        system["sites"].append(site)
+        yield site
+
+
+def snapshot_p25(radio, system, bounds):
+    trunk = radio.ask("TRN", system["index"], minimum=TRN_FIELD_COUNT)
+    system.update(trunk_fields=trunk, sites=list(snapshot_sites(radio, bounds)), talkgroup_groups=[])
     for index, data in radio.chain("GIN", *trunk[TRN_GROUP_BOUNDS], 5, 9):
         group = {"index": index, "name": data[1], "group_fields": data, "talkgroups": []}
         for channel, item in radio.chain("TIN", *data[7:9], 7, 10):

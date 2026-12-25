@@ -7,7 +7,7 @@ const fileInput = element("channels");
 const csvText = element("csv-text");
 const preview = element("preview");
 const importStatus = element("import-status");
-const controls = Array.from(document.querySelectorAll('button, input[type="file"]'));
+let operationActive = false;
 let pending = null;
 
 function showStatus(target, message, error = false) {
@@ -29,6 +29,9 @@ async function request(action, data = {}) {
 }
 
 async function run(status, progress, action) {
+  if (operationActive) return;
+  operationActive = true;
+  const controls = Array.from(document.querySelectorAll('button:not(:disabled), input[type="file"]:not(:disabled), #dmr-picker select:not(:disabled)'));
   for (const control of controls) control.disabled = true;
   showStatus(status, progress);
   try {
@@ -37,6 +40,7 @@ async function run(status, progress, action) {
     showStatus(status, error.message, true);
   } finally {
     for (const control of controls) control.disabled = false;
+    operationActive = false;
   }
 }
 

@@ -12,6 +12,7 @@ from pathlib import Path
 import secrets
 import threading
 
+from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
 from radio_settings import read_settings, validate_settings, write_settings
 from trunk import program_p25, validate_p25
 from scanner import BAUD_RATES, MODEL, ScannerError, connect, display_mhz, name, parse_csv
@@ -23,10 +24,13 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/dmr.js": ("dmr.js", "text/javascript; charset=utf-8"),
 }
 USERNAME = "scanner"
 API_PATHS = {"/api/identify", "/api/export", "/api/preview", "/api/program",
-             "/api/p25-preview", "/api/p25-program", "/api/settings", "/api/settings-save"}
+             "/api/p25-preview", "/api/p25-program", "/api/settings", "/api/settings-save",
+             "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
+             "/api/dmr-preview", "/api/dmr-save"}
 
 
 class Busy(ScannerError):
@@ -50,6 +54,16 @@ class Radio:
                 with scanner.programming():
                     if action == "export":
                         return scanner.snapshot(firmware)
+                    if action == "dmr-systems":
+                        return read_systems(scanner)
+                    if action == "dmr-sites":
+                        return read_sites(scanner, system)
+                    if action == "dmr-site":
+                        return read_site(scanner, system, groups)
+                    if action == "dmr-preview":
+                        return get_plan(scanner, system)
+                    if action == "dmr-save":
+                        return apply_update(scanner, system, groups)
                     if action == "settings":
                         return {"settings": read_settings(scanner)}
                     if action == "settings-save":
@@ -160,6 +174,8 @@ class Handler(BaseHTTPRequestHandler):
             message = str(error)
             if self.path in {"/api/program", "/api/p25-program"}:
                 message += " Check the scanner for a partial system before retrying."
+            if self.path == "/api/dmr-save":
+                message += " Read the site again before retrying. Some changes may have been saved."
             if self.path == "/api/settings-save":
                 message += " Some settings may have been saved. Read them again before retrying."
             self.respond_json(503, {"error": message})
@@ -175,6 +191,20 @@ class Handler(BaseHTTPRequestHandler):
             date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
             return snapshot, {"Content-Disposition": f'attachment; filename="bcd325p2-{date}.json"'}
 
+        if self.path == "/api/dmr-systems":
+            return radio.run("dmr-systems"), {}
+        if self.path == "/api/dmr-sites":
+            return radio.run("dmr-sites", index(data.get("system"), "System index")), {}
+        if self.path == "/api/dmr-site":
+            return radio.run("dmr-site", index(data.get("system"), "System index"),
+                             index(data.get("site"), "Site index")), {}
+        if self.path in {"/api/dmr-preview", "/api/dmr-save"}:
+            update = validate_update(data.get("update"))
+            if self.path == "/api/dmr-preview":
+                return radio.run("dmr-preview", update), {}
+            if not isinstance(data.get("plan"), dict):
+                raise ValueError("Preview the changes before writing them")
+            return radio.run("dmr-save", update, data["plan"]), {}
         if self.path == "/api/settings":
             return radio.run("settings"), {}
         if self.path == "/api/settings-save":
