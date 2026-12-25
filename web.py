@@ -12,6 +12,8 @@ from pathlib import Path
 import secrets
 import threading
 
+from radio_settings import read_settings, validate_settings, write_settings
+from trunk import program_p25, validate_p25
 from scanner import BAUD_RATES, MODEL, ScannerError, connect, display_mhz, name, parse_csv
 
 TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
@@ -23,6 +25,8 @@ ASSETS = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
 }
 USERNAME = "scanner"
+API_PATHS = {"/api/identify", "/api/export", "/api/preview", "/api/program",
+             "/api/p25-preview", "/api/p25-program", "/api/settings", "/api/settings-save"}
 
 
 class Busy(ScannerError):
@@ -46,6 +50,13 @@ class Radio:
                 with scanner.programming():
                     if action == "export":
                         return scanner.snapshot(firmware)
+                    if action == "settings":
+                        return {"settings": read_settings(scanner)}
+                    if action == "settings-save":
+                        return {"saved": write_settings(scanner, system)}
+                    if action == "p25-program":
+                        index = program_p25(scanner, system)
+                        return {"system": system["name"], "index": index}
                     index = scanner.import_system(system, groups)
                 return {"system": system, "index": index}
         finally:
@@ -111,6 +122,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/example-channels.csv":
             self.respond(200, (PROJECT_ROOT / "example-channels.csv").read_bytes(),
                          "text/csv; charset=utf-8")
+        elif self.path == "/example-p25.json":
+            self.respond(200, (PROJECT_ROOT / "example-p25.json").read_bytes(),
+                         "application/json; charset=utf-8")
         elif self.path in ASSETS:
             filename, content_type = ASSETS[self.path]
             self.respond(200, (PROJECT_ROOT / filename).read_bytes(), content_type)
@@ -130,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_content_type() != "application/json":
             self.respond_json(415, {"error": "Expected a JSON request."})
             return
-        if self.path not in {"/api/identify", "/api/export", "/api/preview", "/api/program"}:
+        if self.path not in API_PATHS:
             self.respond_json(404, {"error": "Operation not found."})
             return
         try:
@@ -144,8 +158,10 @@ class Handler(BaseHTTPRequestHandler):
             self.respond_json(409, {"error": str(error)})
         except (ScannerError, OSError) as error:
             message = str(error)
-            if self.path == "/api/program":
+            if self.path in {"/api/program", "/api/p25-program"}:
                 message += " Check the scanner for a partial system before retrying."
+            if self.path == "/api/settings-save":
+                message += " Some settings may have been saved. Read them again before retrying."
             self.respond_json(503, {"error": message})
         else:
             self.respond_json(200, result, **headers)
@@ -158,6 +174,16 @@ class Handler(BaseHTTPRequestHandler):
             snapshot = radio.run("export")
             date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
             return snapshot, {"Content-Disposition": f'attachment; filename="bcd325p2-{date}.json"'}
+
+        if self.path == "/api/settings":
+            return radio.run("settings"), {}
+        if self.path == "/api/settings-save":
+            return radio.run("settings-save", validate_settings(data.get("changes"))), {}
+        if self.path in {"/api/p25-preview", "/api/p25-program"}:
+            config = validate_p25(data.get("config"))
+            if self.path == "/api/p25-preview":
+                return config, {}
+            return radio.run("p25-program", config), {}
 
         system, text = data.get("system"), data.get("csv")
         if not isinstance(system, str) or not isinstance(text, str):

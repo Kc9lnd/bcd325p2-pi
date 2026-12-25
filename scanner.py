@@ -174,12 +174,15 @@ class Scanner:
         return systems
 
     def snapshot(self, firmware):
-        result = {"format_version": 1, "model": MODEL, "firmware": firmware,
+        result = {"format_version": 2, "model": MODEL, "firmware": firmware,
                   "exported_utc": datetime.now(timezone.utc).isoformat(), "systems": []}
         for system_index, fields in self.systems():
             system = {"index": system_index, "type": fields[0], "name": fields[1],
                       "system_fields": fields}
             result["systems"].append(system)
+            if fields[0] == "P25S":
+                from trunk import snapshot_p25
+                snapshot_p25(self, system, fields[13:15])
             if fields[0] != "CNV":
                 continue
             system["groups"] = []

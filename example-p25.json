@@ -1,0 +1,12 @@
+{
+  "name": "P25 Test",
+  "id_search": false,
+  "sites": [
+    {"name": "Example Site", "frequencies_mhz": ["851.0125", "851.00625"]}
+  ],
+  "groups": [
+    {"name": "Example Group", "talkgroups": [
+      {"id": 1001, "name": "Example TG"}
+    ]}
+  ]
+}

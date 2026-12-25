@@ -13,7 +13,7 @@
     <header class="page-header">
       <p class="model">Uniden BCD325P2</p>
       <h1>Scanner programmer</h1>
-      <p>Manage conventional channels on the scanner connected to your Raspberry Pi.</p>
+      <p>Program conventional and P25 trunked systems on the scanner connected to your Raspberry Pi.</p>
     </header>
 
     <section class="connection" aria-labelledby="connection-title">
@@ -23,6 +23,12 @@
       </div>
       <button type="button" id="identify">Check scanner</button>
     </section>
+
+    <nav class="jump-links" aria-label="Programmer sections">
+      <a href="#import-title">Conventional</a>
+      <a href="#p25-title">P25 trunking</a>
+      <a href="#settings-title">Scanner settings</a>
+    </nav>
 
     <div class="workspace">
       <section class="import" aria-labelledby="import-title">
@@ -58,11 +64,55 @@
 
       <aside class="export" aria-labelledby="export-title">
         <h2 id="export-title">Scanner memory</h2>
-        <p>Download a JSON snapshot of the scanner’s conventional systems, groups, and channels.</p>
+        <p>Download a JSON snapshot of conventional channels and P25 Standard sites and talkgroups.</p>
         <button type="button" id="export">Export channels</button>
         <p class="feedback" id="export-status" role="status"></p>
       </aside>
     </div>
+
+    <section class="import full-width" aria-labelledby="p25-title">
+      <h2 id="p25-title">Add a P25 trunked system</h2>
+      <p>Enter each site’s control and alternate frequencies and the talkgroups you want to scan.</p>
+      <form id="p25-form">
+        <div class="actions">
+          <button type="button" id="p25-example">Load example</button>
+          <a href="/example-p25.json" download>Download example JSON</a>
+          <label class="file-label" for="p25-file">Open JSON file</label>
+          <input type="file" id="p25-file" accept=".json,application/json">
+        </div>
+        <label for="p25-json">P25 system JSON</label>
+        <textarea id="p25-json" rows="10" spellcheck="false" required
+                  placeholder="Load the example, then replace the names, frequencies, and talkgroup IDs."></textarea>
+        <div class="actions">
+          <button class="primary" type="submit">Preview P25 system</button>
+        </div>
+      </form>
+      <p class="feedback" id="p25-status" role="status"></p>
+      <section class="preview" id="p25-preview" hidden aria-labelledby="p25-preview-title">
+        <h3 id="p25-preview-title">P25 preview</h3>
+        <p id="p25-count"></p>
+        <p id="p25-precision" hidden>The scanner’s USB format carries four decimal places. Verify the exact tuned frequencies on the scanner after writing.</p>
+        <div class="table-scroll" tabindex="0" aria-label="Sites and talkgroups">
+          <table>
+            <thead><tr><th scope="col">Type</th><th scope="col">Site or group</th>
+              <th scope="col">Frequency or talkgroup</th><th scope="col">Value sent</th></tr></thead>
+            <tbody id="p25-rows"></tbody>
+          </table>
+        </div>
+        <button class="primary" id="p25-program" type="button">Write new P25 system</button>
+      </section>
+    </section>
+
+    <section class="import full-width" aria-labelledby="settings-title">
+      <h2 id="settings-title">Scanner settings</h2>
+      <p>Read the current values, then change the settings you want to save.</p>
+      <div class="actions"><button id="read-settings" type="button">Read scanner settings</button></div>
+      <p class="feedback" id="settings-status" role="status"></p>
+      <form id="settings-form" hidden>
+        <div class="settings-grid" id="settings-fields"></div>
+        <div class="actions"><button class="primary" type="submit">Save changed settings</button></div>
+      </form>
+    </section>
   </main>
 </body>
 </html>

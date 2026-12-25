@@ -1,6 +1,7 @@
 import base64
 from http.client import HTTPConnection
 import json
+from pathlib import Path
 from threading import Thread
 import unittest
 from unittest.mock import Mock
@@ -65,6 +66,27 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.call("/api/program", request)[0], 200)
         action, system, groups = self.radio.run.call_args.args
         self.assertEqual((action, system, groups["Local"][0].frequency), ("program", "Weather", "01625500"))
+
+    def test_p25_preview_is_offline_and_write_revalidates(self):
+        config = json.loads(Path(__file__).with_name("example-p25.json").read_text())
+        status, _, body = self.call("/api/p25-preview", {"config": config})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["sites"][0]["frequencies"][1]["serial_mhz"], "851.0062")
+        self.radio.run.assert_not_called()
+        status, _, _ = self.call("/api/p25-program", {"config": dict(config, sites=[])})
+        self.assertEqual(status, 400)
+        self.radio.run.assert_not_called()
+        self.radio.run.return_value = {"system": "P25 Test", "index": "1"}
+        self.assertEqual(self.call("/api/p25-program", {"config": config})[0], 200)
+        self.assertEqual(self.radio.run.call_args.args[0], "p25-program")
+
+    def test_settings_allowlist_and_p25_example_download(self):
+        self.assertEqual(self.call("/example-p25.json")[0], 200)
+        self.assertEqual(self.call("/api/settings-save", {"changes": {"command": "CLR"}})[0], 400)
+        self.radio.run.assert_not_called()
+        self.radio.run.return_value = {"saved": {"squelch": 2}}
+        self.assertEqual(self.call("/api/settings-save", {"changes": {"squelch": 2}})[0], 200)
+        self.radio.run.assert_called_once_with("settings-save", {"squelch": 2})
 
     def test_export_download_and_busy_response(self):
         self.radio.run.return_value = {"systems": []}

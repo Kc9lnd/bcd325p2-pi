@@ -118,3 +118,23 @@ td:nth-child(3) { font-variant-numeric: tabular-nums; }
   .connection { align-items: flex-start; flex-direction: column; }
   .connection, .import, .export { padding: 18px; }
 }
+
+.jump-links { display: flex; flex-wrap: wrap; gap: 18px; margin: 20px 0; }
+.jump-links a { padding: 5px 0; }
+.full-width { margin-top: 16px; }
+textarea, select {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--field);
+  font: inherit;
+}
+textarea { font-family: ui-monospace, monospace; resize: vertical; }
+textarea::placeholder { color: var(--muted); }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 4px 18px; }
+.file-label { margin: 0; }
+#p25-file { max-width: 375px; }
+#p25-precision { color: var(--focus); }

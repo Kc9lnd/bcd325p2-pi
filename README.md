@@ -2,7 +2,7 @@
 
 An MIT-licensed browser and command-line programmer for the Uniden BCD325P2. The scanner connects over USB to a Raspberry Pi running Raspberry Pi OS. Use Safari on your iPad over Tailscale or open the app directly on the Pi.
 
-This first release supports conventional channels, including analog and conventional digital audio settings. The JSON export captures conventional systems, groups, and channels, and lists other systems with the metadata the radio exposes. It is a reference snapshot. Full-device restore and trunked site and talkgroup programming are outside this release.
+The browser can add conventional systems and P25 Standard trunked systems, export a channel snapshot, and read or change selected scanner settings. The snapshot covers conventional channels and P25 Standard sites, frequencies, and talkgroups, with summary metadata for other system types.
 
 ## Set up on the Pi 4
 
@@ -73,6 +73,44 @@ Names cannot contain commas. Grouping uses the exact group name in the CSV. Use 
 
 The new system is locked out while channels are being added, then unlocked on success. If a write is interrupted, inspect the scanner for a partially created system before retrying. If the scanner stays in Remote Mode after disconnecting, power-cycle it.
 
+## Add a P25 Standard trunked system
+
+In the web app, select **P25 trunking**, then **Load example**. Replace the example names, site frequencies, and talkgroup IDs with your real values. You can also open your own JSON file. Select **Preview P25 system**, review the site and talkgroup rows, and select **Write new P25 system**. It adds a new system and leaves existing systems alone. Use a unique name for the first hardware test.
+
+- **System** — name, ID Search or ID Scan, priority ID scanning, delay, system number tag, digital AGC.
+- **Site** — name, control and alternate frequencies, quick key, hold time, lockout, modulation, attenuation, startup key.
+- **Talkgroup list** — name, quick key, lockout.
+- **Talkgroup** — decimal ID, name, priority, lockout, number tag, volume offset, alert tone and level.
+
+See [example-p25.json](example-p25.json) for the structure. Supply frequencies as quoted MHz strings, and use decimal numbers for talkgroup IDs. JSON keys for optional fields are listed below. Choose `id_search: true` if you want to hear unlisted talkgroups and have no list to import. For ID Scan, provide at least one talkgroup.
+
+| Level | Optional keys |
+| --- | --- |
+| System | `id_search`, `priority_id_scan`, `delay_seconds`, `number_tag`, `digital_agc` |
+| Site | `quick_key`, `hold_seconds`, `lockout`, `modulation` (`AUTO`, `FM`, `NFM`), `attenuation`, `startup_key` |
+| Talkgroup list | `quick_key` (`0` selects key 10), `lockout` |
+| Talkgroup | `priority`, `lockout`, `number_tag`, `volume_offset`, `alert_tone`, `alert_level` |
+
+Use JSON booleans for switches. Omit an unused quick key, startup key, or number tag. The preview shows the requested frequency and the four-decimal value sent over USB. The firmware may represent finer frequencies in the next 100 Hz bin. For frequencies with more than four significant decimal places, verify the actual tuned frequency on the scanner during the first hardware test. The included frequencies and talkgroups are examples.
+
+Sites stay locked while the programmer writes and verifies frequencies and talkgroup IDs. If a write fails, check the scanner for a partially created system before retrying. Press Scan after the radio leaves Remote Mode.
+
+## Change scanner settings
+
+Select **Scanner settings**, then **Read scanner settings**. Change the fields you need and select **Save changed settings**. The app sends only changed fields and verifies each saved value against the scanner's reply.
+
+Available settings are volume, squelch, contrast, backlight trigger and brightness, key beep, key lock, key safe, priority scan mode and timing, display mode, control channel logging, global attenuation, P25 low-pass filter, and unit ID display.
+
+The scanner’s USB serial port can only serve one program at a time. If you run the MBNet touchscreen collector on the same Pi, temporarily pause it before using the programmer and resume it when finished:
+
+```sh
+sudo systemctl stop mbnet-bcd325p2.service
+# Check the scanner and make your changes in the browser.
+sudo systemctl start mbnet-bcd325p2.service
+```
+
+P25 One Frequency, Motorola, EDACS, LTR, DMR, manual band plans, other radio-wide settings, and in-place editing or full restore are outside this release. Supported firmware features can be added using Uniden's remote protocol.
+
 ## Update an existing checkout
 
 ```sh
@@ -87,6 +125,6 @@ Stop and relaunch the web app to load new code. Keep your own channel CSVs and e
 python3 -m unittest -v
 ```
 
-Tests simulate the scanner's serial replies and exercise the web application's HTTP routes. This release still needs a USB test on a physical BCD325P2. Start with `identify`, then export your existing conventional channels. Use the two-channel example for the first write.
+Tests simulate the scanner's serial replies and exercise the web application's HTTP routes. P25 writes and scanner settings still need a USB test on a physical BCD325P2. Start with a read-only snapshot export, then test a new P25 system with one known site and talkgroup.
 
 Protocol reference: [Uniden BCD325P2 Remote Protocol v1.02](https://info.uniden.com/twiki/pub/UnidenMan4/BCD325P2FirmwareUpdate/BCD325P2_Remote_Protocol_ver_1_02.pdf). Hardware setup: [BCD325P2 owner's manual](https://www.uniden.info/download/ompdf/BCD325P2om.pdf).

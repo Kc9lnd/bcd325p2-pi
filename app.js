@@ -115,3 +115,141 @@ element("program").addEventListener("click", () => {
     showStatus(importStatus, `Created ${result.system}. Press Scan on the radio to resume.`);
   });
 });
+
+const p25Form = element("p25-form");
+const p25Text = element("p25-json");
+const p25Status = element("p25-status");
+const p25Preview = element("p25-preview");
+let pendingP25 = null;
+
+function clearP25Preview() {
+  pendingP25 = null;
+  p25Preview.hidden = true;
+}
+
+p25Text.addEventListener("input", clearP25Preview);
+
+async function showP25Text(load) {
+  clearP25Preview();
+  await run(p25Status, "Opening system file…", async () => {
+    p25Text.value = await load();
+    showStatus(p25Status, "System loaded. Review it, then preview the sites and talkgroups.");
+  });
+}
+
+element("p25-example").addEventListener("click", () => {
+  showP25Text(async () => {
+    const response = await fetch("/example-p25.json");
+    if (!response.ok) throw new Error("Could not open the example.");
+    return response.text();
+  });
+});
+
+element("p25-file").addEventListener("change", event => {
+  const file = event.target.files[0];
+  if (file) showP25Text(() => file.text());
+});
+
+function appendRow(body, cells) {
+  const row = document.createElement("tr");
+  for (const value of cells) row.insertCell().textContent = value;
+  body.append(row);
+}
+
+p25Form.addEventListener("submit", event => {
+  event.preventDefault();
+  clearP25Preview();
+  run(p25Status, "Validating P25 system…", async () => {
+    const source = p25Text.value;
+    const config = JSON.parse(source);
+    const result = await (await request("p25-preview", { config })).json();
+    if (source !== p25Text.value) {
+      showStatus(p25Status, "System changed. Preview the updated version.");
+      return;
+    }
+    const rows = document.createDocumentFragment();
+    let precisionNotice = false;
+    let talkgroups = 0;
+    for (const site of result.sites) {
+      for (const value of site.frequencies) {
+        precisionNotice ||= Number(value.mhz) !== Number(value.serial_mhz);
+        appendRow(rows, ["Site", site.name, `${value.mhz} MHz`, `${value.serial_mhz} MHz`]);
+      }
+    }
+    for (const group of result.groups) {
+      for (const item of group.talkgroups) {
+        talkgroups++;
+        appendRow(rows, ["Talkgroup", group.name, item.name, item.id]);
+      }
+    }
+    element("p25-rows").replaceChildren(rows);
+    element("p25-count").textContent =
+      `${result.name} · ${result.sites.length} sites · ${talkgroups} talkgroups · ID ${result.id_search ? "Search" : "Scan"}`;
+    element("p25-precision").hidden = !precisionNotice;
+    showStatus(p25Status, "");
+    pendingP25 = config;
+    p25Preview.hidden = false;
+  });
+});
+
+element("p25-program").addEventListener("click", () => {
+  if (!pendingP25 || !window.confirm(`Write the new P25 system "${pendingP25.name}" to the scanner?`)) return;
+  const config = pendingP25;
+  run(p25Status, "Writing P25 sites and talkgroups. Keep the scanner connected…", async () => {
+    const result = await (await request("p25-program", { config })).json();
+    clearP25Preview();
+    showStatus(p25Status, `Created ${result.system}. Press Scan on the radio to resume.`);
+  });
+});
+
+const settingsForm = element("settings-form");
+const settingsStatus = element("settings-status");
+let settings = [];
+
+element("read-settings").addEventListener("click", () => {
+  settingsForm.hidden = true;
+  run(settingsStatus, "Reading current scanner settings…", async () => {
+    settings = (await (await request("settings")).json()).settings;
+    const grid = document.createDocumentFragment();
+    for (const setting of settings) {
+      const field = document.createElement("div");
+      const select = document.createElement("select");
+      select.id = `setting-${setting.key}`;
+      const label = document.createElement("label");
+      label.htmlFor = select.id;
+      label.textContent = setting.label;
+      for (const choice of setting.choices) {
+        select.append(new Option(choice.label, choice.value));
+      }
+      select.value = setting.value;
+      field.append(label, select);
+      grid.append(field);
+    }
+    element("settings-fields").replaceChildren(grid);
+    settingsForm.hidden = false;
+    showStatus(settingsStatus, "Settings loaded. Press Scan on the radio to resume.");
+  });
+});
+
+settingsForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const changes = {};
+  for (const setting of settings) {
+    const selected = element(`setting-${setting.key}`).value;
+    const value = setting.choices.find(choice => String(choice.value) === selected).value;
+    if (value !== setting.value) changes[setting.key] = value;
+  }
+  const count = Object.keys(changes).length;
+  if (!count) {
+    showStatus(settingsStatus, "No settings have changed.");
+    return;
+  }
+  if (!window.confirm(`Save ${count} changed setting(s) to the scanner?`)) return;
+  run(settingsStatus, "Saving and verifying scanner settings…", async () => {
+    const { saved } = await (await request("settings-save", { changes })).json();
+    for (const setting of settings) {
+      if (Object.hasOwn(saved, setting.key)) setting.value = saved[setting.key];
+    }
+    showStatus(settingsStatus, "Settings saved. Press Scan on the radio to resume.");
+  });
+});
