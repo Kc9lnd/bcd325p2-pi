@@ -184,6 +184,12 @@ def save_details(radio, plan):
     command, key = plan["command"], plan["index"]
     count, positions = DETAIL_FIELDS[command]
     args = [""] * count
+    if command == "SIF":
+        # Use the site SET layout that the scanner already accepts during imports.
+        # The reply can omit modulation and C-CH for P25; send their normal values.
+        site = radio.ask("SIF", key, minimum=17)
+        args[:7] = [*site[1:5], site[5] or "AUTO", site[6], "1"]
+        args[9] = site[16]
     for field, value in plan["after"].items():
         position = positions[field][0] - (command != "TRN")
         if field == "quick_key":

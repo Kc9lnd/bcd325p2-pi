@@ -126,12 +126,16 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(plan["before"], {"id_mode": "ID Scan"})
         self.assertEqual(apply_operation(radio, operation, plan)["title"], "MARRS")
 
-    def test_site_changes_saved_quick_key_and_lockout_without_rewriting_settings(self):
-        before = site_reply(channel="0").replace("North,.,0,0", "North,.,0,1")
+    def test_site_changes_quick_key_and_lockout_with_complete_site_command(self):
+        fields = site_reply(channel="0").replace("North,.,0,0", "North,.,0,1").split(",")
+        fields[6] = ""  # P25 hardware can omit modulation and control-channel-only.
+        fields[8] = ""
+        before = ",".join([*fields, "1", "."])
         after = before.replace("North,.,0,1", "North,10,0,0")
-        wire = ",".join(["SIF", "2", "", "10", "", "0", *[""] * 16])
+        wire = ",".join(["SIF", "2", "North", "10", "0", "0", "AUTO", "0", "1",
+                         "", "", ".", *[""] * 10])
         radio = self.use_radio([
-            ("SIF,2", before), ("SIF,2", before), ("SIF,2", before),
+            ("SIF,2", before), ("SIF,2", before), ("SIF,2", before), ("SIF,2", before),
             (wire, "SIF,OK"), ("SIF,2", after),
         ])
         radio.systems = Mock(return_value=[(1, system_record("TRBO", "DMR"))])
