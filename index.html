@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.8.4</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.9.0</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -351,6 +351,7 @@
       <form id="dmr-form" hidden>
         <label for="dmr-name" id="dmr-name-label" hidden>New site name</label>
         <input id="dmr-name" type="text" maxlength="16" hidden>
+        <div id="dmr-site-options"></div>
         <div class="table-scroll" tabindex="0" aria-label="Editable site frequencies">
           <table>
             <thead><tr><th scope="col">Frequency (MHz)</th><th scope="col">LCN</th>

@@ -132,8 +132,8 @@ class MemoryTests(unittest.TestCase):
         fields[8] = ""
         before = ",".join([*fields, "1", "."])
         after = before.replace("North,.,0,1", "North,10,0,0")
-        wire = ",".join(["SIF", "2", "North", "10", "0", "0", "AUTO", "0", "1",
-                         "", "", ".", *[""] * 10])
+        wire = ",".join(["SIF", "2", "North", "10", "0", "0", "", "0", "",
+                         "", "", ".", *[""] * 9])
         radio = self.use_radio([
             ("SIF,2", before), ("SIF,2", before), ("SIF,2", before), ("SIF,2", before),
             (wire, "SIF,OK"), ("SIF,2", after),

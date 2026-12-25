@@ -1,5 +1,5 @@
 """P25 Standard configuration, USB programming, and inventory."""
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import re
 
 from scanner import ScannerError, display_mhz, frequency, name
@@ -81,20 +81,53 @@ def frequency_entry(value):
     return {"mhz": value, "serial_mhz": display_mhz(code)}
 
 
-def validate_site(data):
-    fields(data, "Site", ("name", "frequencies_mhz"),
-           ("quick_key", "hold_seconds", "lockout", "modulation", "attenuation", "startup_key"))
-    frequencies = [frequency_entry(value) for value in entries(data["frequencies_mhz"], "Site frequencies", 1000)]
-    require_unique(frequencies, "serial_mhz", "site frequency at serial resolution")
+SITE_SET_FIELDS = 19  # Does not include the site index.
+SITE_OPTIONS = ("quick_key", "hold_seconds", "lockout", "modulation", "attenuation",
+                "startup_key", "location")
+
+
+def site_decimal(value, label, maximum):
+    if not isinstance(value, str) or not re.fullmatch(r"-?[0-9]{1,3}(?:\.[0-9]{1,8})?", value):
+        raise ValueError(f"Enter {label} as a decimal number")
+    number = Decimal(value)
+    if abs(number) > maximum:
+        raise ValueError(f"{label} must be between {-maximum} and {maximum}")
+    return number
+
+
+def validate_location(data):
+    if data is None:
+        return None
+    fields(data, "Site location", ("latitude", "longitude", "range"), ("enabled",))
+    latitude = site_decimal(data["latitude"], "latitude", 90)
+    longitude = site_decimal(data["longitude"], "longitude", 180)
+    distance = site_decimal(data["range"], "range", 125)
+    if distance < Decimal("0.5") or distance % Decimal("0.5"):
+        raise ValueError("Site range must be 0.5 to 125 in steps of 0.5")
+    return {"latitude": str(latitude), "longitude": str(longitude), "range": str(distance),
+            "enabled": boolean(data, "enabled", True)}
+
+
+def validate_site_options(data):
+    fields(data, "Site options", (), SITE_OPTIONS)
     startup = data.get("startup_key")
     return {
-        "name": label(data["name"]), "frequencies": frequencies, "quick_key": quick_key(data, 99),
+        "quick_key": quick_key(data, 99),
         "hold_seconds": integer(data.get("hold_seconds", 0), "hold_seconds", 0, 255),
         "lockout": boolean(data, "lockout"),
         "modulation": option(data, "modulation", ("AUTO", "FM", "NFM"), "AUTO"),
         "attenuation": boolean(data, "attenuation"),
         "startup_key": None if startup is None else integer(startup, "startup_key", 0, 9),
+        "location": validate_location(data.get("location")),
     }
+
+
+def validate_site(data):
+    fields(data, "Site", ("name", "frequencies_mhz"), SITE_OPTIONS)
+    frequencies = [frequency_entry(value) for value in entries(data["frequencies_mhz"], "Site frequencies", 1000)]
+    require_unique(frequencies, "serial_mhz", "site frequency at serial resolution")
+    options = validate_site_options({key: data[key] for key in SITE_OPTIONS if key in data})
+    return {"name": label(data["name"]), "frequencies": frequencies, **options}
 
 
 def validate_talkgroup(data):
@@ -173,7 +206,7 @@ def program_p25(radio, config):
     for site in config["sites"]:
         index = radio.allocate("AST", system, "")
         set_site(radio, index, site, True)
-        verify_name(radio, "SIF", index, 1, site["name"])
+        verify_site(radio, index, site, locked=True)
         for item in site["frequencies"]:
             channel = radio.allocate("ACC", index)
             code = frequency(item["serial_mhz"])
@@ -204,13 +237,62 @@ def program_p25(radio, config):
 
     for index, site in staged_sites:
         set_site(radio, index, site, site["lockout"])
+        if has_site_options(site):
+            verify_site(radio, index, site, locked=site["lockout"])
     return system
+
+
+def wire_coordinate(decimal, digits, directions):
+    value = Decimal(decimal)
+    units = int((abs(value) * 360000).to_integral_value(rounding=ROUND_HALF_UP))
+    degrees, remaining = divmod(units, 360000)
+    minutes, seconds = divmod(remaining, 6000)
+    return f"{degrees:0{digits}d}{minutes:02d}{seconds:04d}{directions[int(value < 0)]}"
+
+
+def wire_location(location):
+    if location is None:
+        return ("", "", "", "")
+    return (wire_coordinate(location["latitude"], 2, "NS"),
+            wire_coordinate(location["longitude"], 3, "EW"),
+            str(int(Decimal(location["range"]) * 2)), str(int(location["enabled"])))
+
+
+def has_site_options(site):
+    return (site["quick_key"] is not None or site["location"] is not None or
+            site["attenuation"] or site["modulation"] != "AUTO" or site["lockout"])
 
 
 def set_site(radio, index, site, locked):
     radio.set("SIF", index, site["name"], wire_key(site["quick_key"]), site["hold_seconds"],
               int(locked), site["modulation"], int(site["attenuation"]), 1, "", "",
-              wire_key(site["startup_key"]), "", "", "", "", "", "", "", "", "")
+              wire_key(site["startup_key"]), *wire_location(site.get("location")), *[""] * 5)
+
+
+def verify_site(radio, index, site, *, locked, system=None):
+    expected = {1: (site["name"], "name")}
+    if system is not None:
+        expected[12] = (str(system), "parent system")
+    if has_site_options(site) or system is not None:
+        expected[4] = (str(int(locked)), "lockout")
+    if site["quick_key"] is not None:
+        expected[2] = (str(site["quick_key"]), "quick key")
+    if site["attenuation"]:
+        expected[6] = ("1", "attenuation")
+    if site["modulation"] != "AUTO":
+        expected[5] = (site["modulation"], "modulation")
+    location = wire_location(site.get("location"))
+    if site.get("location") is not None:
+        expected.update({offset: (value, field) for offset, (value, field) in
+                         enumerate(zip(location, ("latitude", "longitude", "range", "GPS enable")), 17)})
+    reply = radio.ask("SIF", index, minimum=max(expected) + 1)
+    for field, (value, label) in expected.items():
+        actual = reply[field].strip()
+        if field in (2, 19) and actual.isascii() and actual.isdecimal():
+            actual = str(int(actual))
+        if actual != value:
+            raise ScannerError(f"SIF: {site['name']} did not confirm {label}. "
+                               "This firmware may not support that setting for the selected site type.")
 
 
 def snapshot_sites(radio, bounds):

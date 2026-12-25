@@ -95,7 +95,8 @@ Open **RadioReference import** in the browser. Go to the trunked system in the [
 2. Select a destination. You can create a **new P25 Standard** system or use **Read existing systems** to choose a stored P25 or MotoTRBO system. If names match, compare the scanner memory indices.
 3. Check only the sites and talkgroups you want. Filter the talkgroups by category, name, or decimal ID. Entries marked fully encrypted are unavailable for selection. Labels are shortened to 16 characters for the scanner screen.
 4. For MotoTRBO, enter the published LCN for each selected frequency. Set a published color code or choose **Search**. The app does not infer LCNs from the frequency order.
-5. Select **Preview RadioReference import**. Check the destination, the four-decimal frequencies sent to the radio, and which existing names or IDs will be skipped. Then select **Write selected entries** and confirm.
+5. Under **Choose sites**, open **Edit new site options** to adjust the scanner name, frequencies, quick key, attenuation, modulation, or GPS location for each selected site.
+6. Select **Preview RadioReference import**. Check the destination, the four-decimal frequencies sent to the radio, and which existing names or IDs will be skipped. Then select **Write selected entries** and confirm.
 
 The importer adds sites and talkgroups to your selected system. It keeps an existing site with the same scanner name and keeps previously programmed talkgroup IDs. Use **Manage scanner memory** or **DMR sites** for edits to saved rows. To change the destination talkgroup group, enter a new group name or the exact name of an existing group. If your existing system has 500 talkgroup entries, create a new P25 system and select the subset you want. A site-only new P25 system starts in ID Search.
 
@@ -103,12 +104,14 @@ Known filenames of the form `trs_sites_<id>.csv` and `trs_tg_<id>.csv` must have
 
 The importer was tested with sample CSV and tab-separated tables and simulated scanner replies. Writes through this importer still need a test on a physical BCD325P2.
 
+For an existing MotoTRBO system, **DMR sites → Read DMR systems → Add a new site** also exposes these options. Enter latitude and longitude as signed decimal degrees and a range in the scanner's configured distance units. Check **Use location for GPS scanning** if you want the scanner to apply the location. The app checks requested settings against scanner readback. Available modulation choices depend on the site type and firmware.
+
 ## Add a P25 Standard trunked system
 
 In the web app, select **P25 trunking**, then **Load example**. Replace the example names, site frequencies, and talkgroup IDs with your real values. You can also open your own JSON file. Select **Preview P25 system**, review the site and talkgroup rows, and select **Write new P25 system**. It adds a new system and leaves existing systems alone. Use a unique name for the first hardware test.
 
 - **System** — name, ID Search or ID Scan, priority ID scanning, delay, system number tag, digital AGC.
-- **Site** — name, control and alternate frequencies, quick key, hold time, lockout, modulation, attenuation, startup key.
+- **Site** — name, control and alternate frequencies, quick key, hold time, lockout, modulation, attenuation, startup key, and GPS location.
 - **Talkgroup list** — name, quick key, lockout.
 - **Talkgroup** — decimal ID, name, priority, lockout, number tag, volume offset, alert tone and level.
 

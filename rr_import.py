@@ -10,7 +10,7 @@ from memory import containers, content_signature, get_rows, get_system, get_syst
 from scanner import ScannerError, frequency
 from trunk import (
     TRN_FIELD_COUNT, TRN_ID_FORMAT, entries, fields, frequency_entry, integer, label,
-    program_p25, set_site, validate_p25, validate_site, verify_name,
+    has_site_options, program_p25, set_site, validate_p25, validate_site_options, verify_name, verify_site,
 )
 
 MAX_SOURCE_ROWS = 20000
@@ -163,7 +163,7 @@ def validate_selection(data):
     sites = []
     seen_names = set()
     for item in entries(data["sites"], "Selected sites", 256, 0):
-        fields(item, "Site", ("name", "frequencies"), ())
+        fields(item, "Site", ("name", "frequencies"), ("options",))
         site_name = label(item["name"])
         if site_name.casefold() in seen_names:
             raise ValueError(f"Duplicate site name: {site_name}")
@@ -183,7 +183,8 @@ def validate_selection(data):
             elif "lcn" in entry or "color" in entry:
                 raise ValueError("DMR frequency fields require a MotoTRBO destination.")
             frequencies.append(row)
-        sites.append({"name": site_name, "frequencies": frequencies})
+        options = validate_site_options(item.get("options", {}))
+        sites.append({"name": site_name, "frequencies": frequencies, "options": options})
     if sum(len(site["frequencies"]) for site in sites) > 1000:
         raise ValueError("Select at most 1,000 site frequencies for this import.")
     talkgroups = {}
@@ -271,7 +272,8 @@ def apply_import(radio, config, expected):
     system = plan["target"]
     if system is None:
         p25 = {"name": plan["name"], "id_search": not plan["talkgroups"],
-               "sites": [{"name": site["name"], "frequencies_mhz": [row["mhz"] for row in site["frequencies"]]}
+               "sites": [{"name": site["name"], "frequencies_mhz": [row["mhz"] for row in site["frequencies"]],
+                          **site["options"]}
                          for site in plan["sites"]],
                "groups": [{"name": plan["group"], "talkgroups": plan["talkgroups"]}] if plan["talkgroups"] else []}
         program_p25(radio, validate_p25(p25))
@@ -284,11 +286,9 @@ def add_to_system(radio, system, plan):
     staged = []
     for site in plan["sites"]:
         index = radio.allocate("AST", system, "")
-        settings = validate_site({"name": site["name"], "frequencies_mhz": [row["mhz"] for row in site["frequencies"]]})
+        settings = {"name": site["name"], **site["options"]}
         set_site(radio, index, settings, True)
-        stored = radio.ask("SIF", index, minimum=13)
-        if stored[1].strip() != site["name"] or stored[4] != "1" or stored[12] != str(system):
-            raise ScannerError(f"SIF: the new site {site['name']} did not match the selected system or lockout")
+        verify_site(radio, index, settings, locked=True, system=system)
         for row in site["frequencies"]:
             entry = radio.allocate("ACC", index)
             write_frequency(radio, entry, row, plan["type"])
@@ -314,8 +314,11 @@ def add_to_system(radio, system, plan):
             if value[0].strip() != talkgroup["name"] or saved_id != tgid:
                 raise ScannerError(f"TIN: talkgroup {tgid} did not match scanner readback")
     for index, settings in staged:
-        set_site(radio, index, settings, False)
-        if radio.ask("SIF", index, minimum=5)[4] != "0":
+        locked = settings["lockout"]
+        set_site(radio, index, settings, locked)
+        if has_site_options(settings):
+            verify_site(radio, index, settings, locked=locked, system=system)
+        elif radio.ask("SIF", index, minimum=5)[4] != "0":
             raise ScannerError(f"Site {settings['name']} was saved but the scanner did not confirm it was unlocked")
 
 

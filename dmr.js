@@ -11,6 +11,7 @@ const dmrPreview = element("dmr-preview");
 let dmrOriginals = new Map();
 let dmrPending = null;
 let dmrVersion = 0;
+let dmrNewOptions = null;
 
 function clearDmrPreview() {
   dmrPending = null;
@@ -24,6 +25,8 @@ function resetDmrForm() {
   dmrRows.replaceChildren();
   dmrOriginals = new Map();
   dmrName.value = "";
+  dmrNewOptions = null;
+  element("dmr-site-options").replaceChildren();
 }
 
 function dmrSelect(select, placeholder, options) {
@@ -93,7 +96,8 @@ function dmrPayload() {
   if (!changes.length) throw new Error("Enter at least one new or changed frequency.");
   return {system: Number(dmrSystem.value),
     site: dmrSite.value === "new" ? null : Number(dmrSite.value),
-    site_name: dmrName.value.trim(), changes};
+    site_name: dmrName.value.trim(), changes,
+    ...(dmrNewOptions && {site_options: readSiteOptions(dmrNewOptions)})};
 }
 
 element("dmr-read").addEventListener("click", () => {
@@ -142,6 +146,8 @@ dmrSite.addEventListener("change", () => {
   dmrName.hidden = element("dmr-name-label").hidden = !creating;
   dmrName.required = creating;
   if (creating) {
+    dmrNewOptions = siteOptionFields();
+    element("dmr-site-options").append(dmrNewOptions.fields);
     addDmrRow(null);
     dmrForm.hidden = false;
     showStatus(dmrStatus, "Enter a site name and at least one frequency.");
@@ -180,6 +186,7 @@ dmrForm.addEventListener("submit", event => {
       return;
     }
     const rows = document.createDocumentFragment();
+    if (plan.site_options) appendRow(rows, ["Site options", "New", describeSiteOptions(plan.site_options)]);
     for (const change of plan.changes) {
       appendRow(rows, [change.before ? "Update" : "Add", describeDmr(change.before), describeDmr(change.after)]);
     }

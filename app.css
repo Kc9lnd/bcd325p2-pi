@@ -221,3 +221,6 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 .quick-key-buttons button { padding-inline: 5px; }
 #quick-key-number { max-width: 9rem; }
 #volume-status:empty, #quick-key-status:empty { display: none; }
+
+.site-options { margin: 0.6rem 0; }
+.site-options input[type="checkbox"] { display: block; margin-top: 0.5rem; }

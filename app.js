@@ -375,6 +375,7 @@ p25Form.addEventListener("submit", event => {
     let precisionNotice = false;
     let talkgroups = 0;
     for (const site of result.sites) {
+      appendRow(rows, ["Site options", site.name, describeSiteOptions(site), ""]);
       for (const value of site.frequencies) {
         precisionNotice ||= Number(value.mhz) !== Number(value.serial_mhz);
         appendRow(rows, ["Site", site.name, `${value.mhz} MHz`, `${value.serial_mhz} MHz`]);
@@ -457,3 +458,55 @@ settingsForm.addEventListener("submit", event => {
     showStatus(settingsStatus, "Settings saved.");
   });
 });
+
+function siteOptionFields() {
+  const fields = document.createElement("div");
+  fields.className = "settings-grid site-options";
+  const controls = {};
+  const specs = [
+    ["quick_key", "Site quick key (0–99)", {type: "number", min: 0, max: 99, step: 1, placeholder: "None"}],
+    ["modulation", "Modulation", {options: ["AUTO", "FM", "NFM"]}],
+    ["attenuation", "Enable attenuation", {type: "checkbox"}],
+    ["latitude", "Latitude", {inputMode: "decimal", placeholder: "39.0911"}],
+    ["longitude", "Longitude", {inputMode: "decimal", placeholder: "-94.4155"}],
+    ["range", "Range (scanner units)", {type: "number", min: 0.5, max: 125, step: 0.5}],
+    ["enabled", "Use location for GPS scanning", {type: "checkbox"}],
+  ];
+  for (const [key, title, config] of specs) {
+    const label = document.createElement("label");
+    const input = document.createElement(config.options ? "select" : "input");
+    if (config.options) {
+      input.append(...config.options.map(value => new Option(value === "AUTO" ? "Auto" : value, value)));
+    } else {
+      Object.assign(input, config);
+    }
+    label.append(title, input);
+    fields.append(label);
+    controls[key] = input;
+  }
+  return {fields, controls};
+}
+
+function readSiteOptions({controls}) {
+  const {quick_key, modulation, attenuation, latitude, longitude, range, enabled} = controls;
+  if (!quick_key.validity.valid || !range.validity.valid) {
+    throw new Error("Use a whole quick key from 0 to 99 and a range from 0.5 to 125 in steps of 0.5.");
+  }
+  const options = {};
+  if (quick_key.value !== "") options.quick_key = Number(quick_key.value);
+  if (modulation.value !== "AUTO") options.modulation = modulation.value;
+  if (attenuation.checked) options.attenuation = true;
+  if ([latitude, longitude, range].some(input => input.value.trim()) || enabled.checked) {
+    options.location = {
+      latitude: latitude.value.trim(), longitude: longitude.value.trim(), range: range.value,
+      enabled: enabled.checked,
+    };
+  }
+  return options;
+}
+
+function describeSiteOptions(options) {
+  const {quick_key, modulation, attenuation, location} = options;
+  const gps = location ? `${location.latitude}, ${location.longitude} · Range ${location.range} · GPS ${location.enabled ? "on" : "off"}` : "No GPS location";
+  return `Quick key ${quick_key ?? "none"} · ${modulation ?? "AUTO"} · Attenuation ${attenuation ? "on" : "off"} · ${gps}`;
+}

@@ -2,7 +2,10 @@
 import re
 
 from scanner import ScannerError, display_mhz, frequency, name
-from trunk import entries, fields, frequency_entry, integer
+from trunk import (
+    SITE_SET_FIELDS, entries, fields, frequency_entry, has_site_options, integer,
+    set_site, validate_site_options, verify_site,
+)
 
 MOTO_TRBO = "TRBO"
 
@@ -81,15 +84,21 @@ def validate_row(data, existing=False):
 
 
 def validate_update(data):
-    fields(data, "DMR update", ("system", "site", "changes"), ("site_name",))
+    fields(data, "DMR update", ("system", "site", "changes"), ("site_name", "site_options"))
     system = index(data["system"], "System index")
     site = data["site"]
+    site_options = None
     if site is None:
         raw = data.get("site_name")
         if not isinstance(raw, str):
             raise ValueError("Enter a name for the new site")
         site_name = name(raw)
+        options = validate_site_options(data.get("site_options", {}))
+        if has_site_options(options) or options["hold_seconds"] or options["startup_key"] is not None:
+            site_options = options
     else:
+        if "site_options" in data:
+            raise ValueError("Site options are only accepted when creating a new site")
         site = index(site, "Site index")
         site_name = None
     changes = []
@@ -106,11 +115,11 @@ def validate_update(data):
             changes.append((before, after))
     if not changes:
         raise ValueError("Enter at least one frequency change")
-    return system, site, site_name, changes
+    return system, site, site_name, changes, site_options
 
 
 def get_plan(radio, update):
-    system_index, site_index, new_name, changes = update
+    system_index, site_index, new_name, changes, site_options = update
     if site_index is None:
         info = read_sites(radio, system_index)
         if any(site["name"].strip().casefold() == new_name.casefold() for site in info["sites"]):
@@ -134,17 +143,23 @@ def get_plan(radio, update):
             raise ScannerError(f"{frequency_mhz} MHz would conflict with another frequency on this site.")
         target_mhz.add(frequency_mhz)
         preview.append({"before": before, "after": after})
-    return {"site": site_name, "new_site": site_index is None, "changes": preview}
+    plan = {"site": site_name, "new_site": site_index is None, "changes": preview}
+    if site_options is not None:
+        plan["site_options"] = site_options
+    return plan
 
 
 def apply_update(radio, update, expected_plan):
     plan = get_plan(radio, update)
     if plan != expected_plan:
         raise ScannerError("The current plan differs from the preview. Preview the changes again.")
-    system_index, site_index, new_name, changes = update
+    system_index, site_index, new_name, changes, site_options = update
     if site_index is None:
         site_index = radio.allocate("AST", system_index, "")
-        radio.set("SIF", site_index, new_name, *([""] * 2), 1, *([""] * 15))
+        if site_options is None:
+            radio.set("SIF", site_index, new_name, "", "", 1, *[""] * (SITE_SET_FIELDS - 4))
+        else:
+            set_site(radio, site_index, {"name": new_name, **site_options}, True)
         site_reply = radio.ask("SIF", site_index, minimum=13)
         if site_reply[1].strip() != new_name or site_reply[4] != "1" or site_reply[12] != str(system_index):
             raise ScannerError("New MotoTRBO site did not match the saved name, lockout, or system")
@@ -157,8 +172,11 @@ def apply_update(radio, update, expected_plan):
         actual = row_from_reply(int(channel), radio.ask("TFQ", channel, minimum=11))
         if any(actual[key] != value for key, value in after.items()):
             raise ScannerError(f"TFQ: {after['mhz']} MHz, LCN, or color code did not match readback")
-    if new_name is not None:
-        radio.set("SIF", site_index, "", "", "", 0, *([""] * 15))
+    if site_options is not None:
+        settings = {"name": new_name, **site_options}
+        verify_site(radio, site_index, settings, locked=True, system=system_index)
+    if new_name is not None and not (site_options and site_options["lockout"]):
+        radio.set("SIF", site_index, "", "", "", 0, *[""] * (SITE_SET_FIELDS - 4))
         if radio.ask("SIF", site_index, minimum=5)[4] != "0":
             raise ScannerError("The new site was saved, but the scanner did not confirm it was unlocked")
     return {"site": plan["site"], "index": int(site_index), "saved": len(changes)}

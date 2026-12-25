@@ -5,7 +5,7 @@ import re
 
 from dmr import row_from_reply
 from scanner import AUDIO, MODES, Rejected, ScannerError, display_mhz, frequency, name
-from trunk import TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, fields, frequency_entry, integer
+from trunk import SITE_SET_FIELDS, TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, fields, frequency_entry, integer
 
 SYSTEMS = {"CNV": "Conventional", "P25S": "P25 Standard", "TRBO": "MotoTRBO DMR"}
 CONTAINERS = {
@@ -120,7 +120,7 @@ def is_hex(radio, selected, kind):
 # Reply positions and SET argument counts (excluding the memory index).
 DETAIL_FIELDS = {
     "SIN": (21, {"quick_key": (2, 99), "locked": (4, None)}),
-    "SIF": (20, {"quick_key": (2, 99), "locked": (4, None)}),
+    "SIF": (SITE_SET_FIELDS, {"quick_key": (2, 99), "locked": (4, None)}),
     "GIN": (7, {"quick_key": (2, 9), "locked": (3, None)}),
     "TRN": (25, {"id_mode": (0, None)}),
 }
@@ -186,9 +186,8 @@ def save_details(radio, plan):
     args = [""] * count
     if command == "SIF":
         # Use the site SET layout that the scanner already accepts during imports.
-        # The reply can omit modulation and C-CH for P25; send their normal values.
         site = radio.ask("SIF", key, minimum=17)
-        args[:7] = [*site[1:5], site[5] or "AUTO", site[6], "1"]
+        args[:7] = site[1:8]
         args[9] = site[16]
     for field, value in plan["after"].items():
         position = positions[field][0] - (command != "TRN")
@@ -410,7 +409,7 @@ def apply_operation(radio, operation, expected):
     elif plan["action"] == "rename":
         selected = operation["selection"]
         command, count = ("SIN", 22) if plan["kind"] == "system" else (
-            ("SIF", 20) if selected["section"] == "sites" else ("GIN", 8)
+            ("SIF", SITE_SET_FIELDS + 1) if selected["section"] == "sites" else ("GIN", 8)
         )
         radio.set(command, plan["index"], plan["after"], *[""] * (count - 2))
         if radio.ask(command, plan["index"], minimum=2)[1].strip() != plan["after"]:

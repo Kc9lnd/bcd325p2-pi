@@ -96,6 +96,30 @@ class RadioReferenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ScannerError, "changed since preview"):
             apply_import(radio, config, dict(plan, name="stale"))
 
+    def test_new_site_options_are_sent_and_verified_at_protocol_offsets(self):
+        site = {"name": "Central", "frequencies": [{"mhz": "851.0125"}],
+                "options": {"quick_key": 10, "modulation": "NFM", "attenuation": True,
+                            "location": {"latitude": "39.5", "longitude": "-94.25", "range": "7.5"}}}
+        config = validate_selection(source(target=1, sites=[site], talkgroups=[]))
+        settings = ["39300000N", "094150000W", "15", "1"]
+        def write(locked):
+            return ",".join(["SIF", "2", "Central", "10", "0", locked, "NFM", "1", "1",
+                             "", "", ".", *settings, *[""] * 5])
+
+        def read(locked):
+            return ",".join(["SIF", "", "Central", "10", "0", locked, "NFM", "1", "1",
+                             "", "", "0", "0", "1", "3", "3", "1", ".", *settings])
+
+        radio = Scanner(SerialScript([
+            ("AST,1,", "AST,2"),
+            (write("1"), "SIF,OK"), ("SIF,2", read("1")),
+            ("ACC,2", "ACC,3"), ("TFQ,3,08510125,,0,,,,,", "TFQ,OK"),
+            ("TFQ,3", "TFQ,08510125"),
+            (write("0"), "SIF,OK"), ("SIF,2", read("0")),
+        ]))
+        add_to_system(radio, 1, config)
+        self.assertFalse(radio.port.exchanges)
+
     def test_appends_dmr_using_serial_protocol_and_verifies_before_unlocking(self):
         data = source(type="TRBO", target=1, sites=[
             {"name": "Central", "frequencies": [{"mhz": "451.0250", "lcn": 7, "color": 13}]},
