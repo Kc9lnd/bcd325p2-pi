@@ -34,11 +34,17 @@ def row_from_reply(channel_index, reply):
     if len(reply) not in (11, 12):
         raise ScannerError(f"TFQ: unexpected MotoTRBO field count ({len(reply)}) at memory index {channel_index}")
     code, lcn, color = reply[0], reply[1].strip(), reply[-1].strip().upper()
-    if (not re.fullmatch(r"[0-9]{8}", code) or not re.fullmatch(r"[0-9]{1,4}", lcn)
-            or int(lcn) > 4094 or not re.fullmatch(r"SRCH|0?[0-9]|1[0-5]", color)):
-        raise ScannerError(f"TFQ: frequency, LCN, or color code unavailable at memory index {channel_index}")
+    if not re.fullmatch(r"[0-9]{8}", code) or not re.fullmatch(r"[0-9]{1,4}", lcn) or int(lcn) > 4094:
+        raise ScannerError(f"TFQ: frequency or LCN unavailable at memory index {channel_index}")
     if color != "SRCH":
+        if not re.fullmatch(r"[0-9]{1,4}", color):
+            raise ScannerError(f"TFQ: color code unavailable at memory index {channel_index}")
         color = int(color)
+        # Firmware 1.11.07 also returns color codes as decimal 0x1000–0x100F values.
+        if 0x1000 <= color <= 0x100F:
+            color -= 0x1000
+        if color > 15:
+            raise ScannerError(f"TFQ: color code unavailable at memory index {channel_index}")
     return {"index": channel_index, "mhz": display_mhz(code), "lcn": int(lcn), "color": color}
 
 

@@ -33,7 +33,7 @@ class DmrTests(unittest.TestCase):
         exchanges = [
             ("SIF,2", site_reply()), ("TFQ,3", frequency_reply()),
             ("SIF,2", site_reply()), ("TFQ,3", frequency_reply()),
-            ("TFQ,3,,16,,,,,,4", "TFQ,OK"), ("TFQ,3", frequency_reply(lcn="16", color="4")),
+            ("TFQ,3,,16,,,,,,4", "TFQ,OK"), ("TFQ,3", frequency_reply(lcn="16", color="4100")),
         ]
         radio = Scanner(SerialScript(exchanges))
         radio.systems = Mock(return_value=[(1, ["TRBO", "Evergy"] + [""] * 11 + ["2", "2"])])
@@ -82,6 +82,10 @@ class DmrTests(unittest.TestCase):
     def test_color_and_lcn_validation(self):
         long_reply = frequency_reply(color="04").split(",")[1:]
         self.assertEqual(row_from_reply(3, long_reply)["color"], 4)
+        for raw, expected in [("4096", 0), ("4109", 13), ("4111", 15)]:
+            self.assertEqual(row_from_reply(3, frequency_reply(color=raw).split(",")[1:])["color"], expected)
+        with self.assertRaisesRegex(ScannerError, "color code unavailable"):
+            row_from_reply(3, frequency_reply(color="4112").split(",")[1:])
         short_reply = long_reply[:10] + long_reply[11:]
         self.assertEqual(row_from_reply(3, short_reply)["color"], 4)
         update = {"system": 1, "site": 2, "changes": [{
