@@ -70,6 +70,7 @@ async function run(status, progress, action) {
 
 const liveEnabled = element("live-enabled");
 const liveStatus = element("live-status");
+const liveSignal = element("live-signal");
 const liveInterval = 200;
 const liveRetryDelay = 4000;
 let liveTimer;
@@ -87,7 +88,23 @@ function showConnection(scanner) {
   details.hidden = false;
 }
 
+function renderSignal(level) {
+  if (!Number.isInteger(level) || level < 0 || level > liveSignal.children.length) {
+    liveSignal.hidden = true;
+    return;
+  }
+  liveSignal.hidden = false;
+  const label = `Signal strength: ${level} of ${liveSignal.children.length} bars`;
+  if (liveSignal.getAttribute("aria-label") === label) return;
+  liveSignal.setAttribute("aria-label", label);
+  liveSignal.title = label;
+  Array.from(liveSignal.children).forEach((bar, index) => {
+    bar.classList.toggle("signal-active", index < level);
+  });
+}
+
 function renderDisplay(display) {
+  renderSignal(display.signal);
   const fingerprint = JSON.stringify(display);
   if (lastDisplay === fingerprint) return;
   lastDisplay = fingerprint;
@@ -114,13 +131,13 @@ function renderDisplay(display) {
   const indicators = element("live-indicators");
   indicators.textContent = [
     display.receiving && "Receiving",
-    display.signal !== null && `Signal ${display.signal}/5`,
     display.battery_low && "Low battery",
   ].filter(Boolean).join(" · ");
   indicators.hidden = !indicators.textContent;
 }
 
 function showDisplayError(error) {
+  renderSignal(null);
   const message = `Display unavailable. ${error}`;
   if (liveStatus.textContent !== message) showStatus(liveStatus, message, true);
   if (!lastDisplay) element("live-lines").textContent = "No LCD data";

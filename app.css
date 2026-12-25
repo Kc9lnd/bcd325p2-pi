@@ -188,7 +188,34 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 .scanner-lcd-line[data-large="true"] { font-size: 1.18em; }
 .scanner-lcd-reverse { background: #ddf6d0; color: #172a24; }
 .scanner-lcd-underline { text-decoration: underline; }
-.scanner-indicators { margin-top: 7px; color: #b4d4ad; font-size: 0.83em; }
+.scanner-indicators {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #b4d4ad;
+  font-size: 0.83em;
+}
+.scanner-indicators:has(> :not([hidden])) { margin-top: 7px; }
+.scanner-signal {
+  display: inline-flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 3px;
+  margin-inline-start: auto;
+  color: #ddf6d0;
+}
+.scanner-signal > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.25;
+}
+.scanner-signal > :nth-child(2) { height: 8px; }
+.scanner-signal > :nth-child(3) { height: 11px; }
+.scanner-signal > :nth-child(4) { height: 14px; }
+.scanner-signal > :nth-child(5) { height: 17px; }
+.scanner-signal > .signal-active { opacity: 1; }
 .live-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .live-keys button { padding-inline: 8px; }
 .live-keys .live-select { grid-column: 1 / -1; }

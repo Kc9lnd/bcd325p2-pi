@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.9.4</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.9.5</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -28,7 +28,13 @@
         <div>
           <div class="scanner-lcd" aria-label="Scanner screen">
             <div id="live-lines">Connecting…</div>
-            <div id="live-indicators" class="scanner-indicators" hidden></div>
+            <div class="scanner-indicators">
+              <span id="live-indicators" hidden></span>
+              <span id="live-signal" class="scanner-signal" role="img" hidden>
+                <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
+                <span aria-hidden="true"></span><span aria-hidden="true"></span>
+              </span>
+            </div>
           </div>
           <section class="preview" id="site-key-guide" hidden aria-labelledby="site-key-guide-title">
             <h3 id="site-key-guide-title" tabindex="-1">Assign a site quick key</h3>

@@ -75,7 +75,7 @@ The new system is locked out while channels are being added, then unlocked on su
 
 ## Scanner display and controls
 
-The panel at the top of the browser mirrors the scanner display and shows signal level when reported. Use **Scan**, **Hold / Resume**, **Scroll up**, and **Scroll down** as you would use the scanner's Scan and Hold keys and scroll knob. Their effect follows the current mode on the radio.
+The panel at the top of the browser mirrors the scanner display and shows up to five signal bars when the scanner reports a level. Use **Scan**, **Hold / Resume**, **Scroll up**, and **Scroll down** as you would use the scanner's Scan and Hold keys and scroll knob. Their effect follows the current mode on the radio.
 
 Use **Scanner keypad** for **Menu**, **Func**, **Lockout**, **Select / Knob**, **Light**, the ten digits, **. / No**, and **Enter / Yes**. Each button sends one short press. To navigate the scanner menu, use **Scroll up** and **Scroll down** to scroll, and **Enter / Yes** or **Select / Knob** to select.
 
