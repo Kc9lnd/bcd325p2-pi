@@ -213,7 +213,7 @@ class WebTests(unittest.TestCase):
             return "QSL," + ",".join(pages)
 
         start = [*scanner_id, ("PRG", "PRG,OK")]
-        end = [("EPG", "EPG,OK")]
+        end = [("EPG", "EPG,OK"), ("KEY,S,P", "KEY,OK")]
         port = SerialScript([
             *start, ("QSL", reply(before)), (reply(key_ten_on), "QSL,OK"),
             ("QSL", reply(key_ten_on)), *end,
@@ -224,9 +224,9 @@ class WebTests(unittest.TestCase):
         radio = Radio("/dev/ttyACM0", 115200)
         with patch("web.connect") as connect:
             connect.return_value.__enter__.return_value = Scanner(port)
-            self.assertEqual(radio.run("site-quick-key", 10, True), {"key": 10, "enabled": True})
-            self.assertEqual(radio.run("site-quick-key", 6, False), {"key": 6, "enabled": False})
-            self.assertEqual(radio.run("site-quick-key", 11, True), {"key": 11, "enabled": None})
+            self.assertEqual(radio.run("site-quick-key", 10, True), {"key": 10, "enabled": True, "_scan_resumed": True})
+            self.assertEqual(radio.run("site-quick-key", 6, False), {"key": 6, "enabled": False, "_scan_resumed": True})
+            self.assertEqual(radio.run("site-quick-key", 11, True), {"key": 11, "enabled": None, "_scan_resumed": True})
         self.assertFalse(port.exchanges)
 
     def test_live_adjustment_routes_validate_inputs(self):
@@ -297,6 +297,14 @@ class WebTests(unittest.TestCase):
                 connect.side_effect = OSError(errno.EAGAIN, "USB lock")
                 with self.assertRaisesRegex(Busy, "USB port is busy"):
                     radio.run("identify")
+
+    def test_scan_resume_warning_does_not_change_the_programming_response(self):
+        self.radio.run.return_value = {"system": "Weather", "index": "1", "_scan_resumed": False}
+        request = {"system": "Weather", "csv": "group,name,frequency_mhz\nLocal,NOAA,162.5500\n"}
+        status, headers, body = self.call("/api/program", request)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["X-Scanner-Scan-Resumed"], "0")
+        self.assertEqual(json.loads(body), {"system": "Weather", "index": "1"})
 
     def test_export_download_and_busy_response(self):
         self.radio.run.return_value = {"systems": []}

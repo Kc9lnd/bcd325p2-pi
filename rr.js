@@ -280,6 +280,6 @@ element("rr-write").addEventListener("click", () => {
   run(rrStatus, "Writing and verifying the selected entries…", async () => {
     const done = await (await request("rr-program", payload)).json();
     rrInvalidate();
-    showStatus(rrStatus, `Saved ${done.sites} sites and ${done.talkgroups} talkgroups to ${done.name}. Press Scan on the radio to resume.`);
+    showStatus(rrStatus, `Saved ${done.sites} sites and ${done.talkgroups} talkgroups to ${done.name}.`);
   });
 });

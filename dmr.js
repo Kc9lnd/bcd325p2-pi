@@ -201,6 +201,6 @@ element("dmr-save").addEventListener("click", () => {
       dmrSite.add(new Option(`${result.site} · index ${result.index}`, result.index), dmrSite.options.length - 1);
     }
     dmrSite.value = "";
-    showStatus(dmrStatus, `Saved ${result.saved} changes to ${result.site}. Press Scan on the radio to resume.`);
+    showStatus(dmrStatus, `Saved ${result.saved} changes to ${result.site}.`);
   });
 });

@@ -38,7 +38,7 @@ Keep that terminal running. The app version appears next to BCD325P2 in the page
 
 Select **Check scanner** first. **Export channels** downloads a JSON snapshot. To add channels, open a CSV from Files, paste CSV text, or select **Load example CSV**. Enter a new system name and select **Preview channels**. Review the rows, then choose **Write new system to scanner** and confirm.
 
-For local access on the Pi, run `python3 web.py` and open `http://127.0.0.1:8765`. To choose the USB device manually, add `--port /dev/ttyACM0` with the appropriate device path. Use Ctrl+C in the terminal to stop the web app. Press Scan on the radio after an export or import to resume scanning.
+For local access on the Pi, run `python3 web.py` and open `http://127.0.0.1:8765`. To choose the USB device manually, add `--port /dev/ttyACM0` with the appropriate device path. Use Ctrl+C in the terminal to stop the web app. The web app returns the radio to Scan after leaving programming mode.
 
 ## Export existing conventional memory from the terminal
 
@@ -79,7 +79,7 @@ The panel at the top of the browser mirrors the scanner display and shows signal
 
 Use **Scanner keypad** for **Menu**, **Func**, **Lockout**, **Select / Knob**, **Light**, the ten digits, **. / No**, and **Enter / Yes**. Each button sends one short press. To navigate the scanner menu, use **Scroll up** and **Scroll down** to scroll, and **Enter / Yes** or **Select / Knob** to select.
 
-Use **Read volume** to load the slider, or use **−** and **+** to adjust the scanner volume one step. In **System / site quick key**, enter an assigned key from 0 to 99 and choose **Check**, **Turn on**, or **Turn off**. This applies to all systems and sites assigned to that key. Quick key reads and changes briefly enter programming mode. Press **Scan** afterward if needed.
+Use **Read volume** to load the slider, or use **−** and **+** to adjust the scanner volume one step. In **System / site quick key**, enter an assigned key from 0 to 99 and choose **Check**, **Turn on**, or **Turn off**. This applies to all systems and sites assigned to that key. Quick key reads and changes briefly enter programming mode before the app resumes scanning.
 
 Under **Manage scanner memory**, select a saved P25 Standard or MotoTRBO system and choose **Edit system settings** to switch between ID Scan and ID Search. Select a site and choose **Edit site settings** to assign or clear its quick key or change its lockout. Conventional systems and saved groups also expose their quick key and lockout. For an assigned site, use the live **System / site quick key** panel to check whether its key is enabled. Preview each memory edit before saving.
 
@@ -121,7 +121,7 @@ See [example-p25.json](example-p25.json) for the structure. Supply frequencies a
 
 Use JSON booleans for switches. Omit an unused quick key, startup key, or number tag. The preview shows the requested frequency and the four-decimal value sent over USB. The firmware may represent finer frequencies in the next 100 Hz bin. For frequencies with more than four significant decimal places, verify the actual tuned frequency on the scanner during the first hardware test. The included frequencies and talkgroups are examples.
 
-Sites stay locked while the programmer writes and verifies frequencies and talkgroup IDs. If a write fails, check the scanner for a partially created system before retrying. Press Scan after the radio leaves Remote Mode.
+Sites stay locked while the programmer writes and verifies frequencies and talkgroup IDs. If a write fails, check the scanner for a partially created system before retrying.
 
 ## Manage systems already on the scanner
 
@@ -144,7 +144,7 @@ The first tests of deletion and in-place edits on a physical scanner are still p
 3. Edit existing rows or select **Add frequency row**. Enter the frequency in MHz, the site's LCN (0–4094), and a color code (0–15 or Search). Use the assignments for your site. The app doesn't run LCN Finder.
 4. Select **Preview DMR changes** and review the current and proposed values. The preview shows the frequency sent over USB at four decimals. Select **Write DMR site changes** to confirm the edits.
 
-The DMR site editor updates selected rows and can append sites or frequencies. Use **Manage scanner memory** for reviewed deletions. A new site stays locked out until its frequencies are verified. The app reads the site again before writing to detect changes since preview. Press Scan after programming. If an operation fails, reload the site to see which changes were applied before retrying.
+The DMR site editor updates selected rows and can append sites or frequencies. Use **Manage scanner memory** for reviewed deletions. A new site stays locked out until its frequencies are verified. The app reads the site again before writing to detect changes since preview. If an operation fails, reload the site to see which changes were applied before retrying.
 
 For the first hardware test, use **Read DMR systems** and open an existing site. Compare the displayed LCN and color code with the scanner menu. Site writes and the DMR frequency readback format still need verification on a physical scanner.
 

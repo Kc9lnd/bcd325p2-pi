@@ -110,6 +110,7 @@ class Scanner:
     def __init__(self, port):
         self.port = port
         self.synchronized = True
+        self.scan_resumed = None
 
     def ask(self, command, *args, minimum=1):
         request = ",".join([command, *map(str, args)]).encode("ascii") + b"\r"
@@ -205,7 +206,8 @@ class Scanner:
         return {"key": key, "enabled": state == "1"}
 
     @contextmanager
-    def programming(self):
+    def programming(self, *, resume_scan=False):
+        self.scan_resumed = None
         self.set("PRG")
         try:
             yield
@@ -218,6 +220,15 @@ class Scanner:
                     if not active_error:
                         raise
                     print(f"Could not exit programming mode: {error}", file=sys.stderr)
+                else:
+                    if resume_scan:
+                        try:
+                            self.press_live_key("scan")
+                        except (OSError, ScannerError) as error:
+                            self.scan_resumed = False
+                            print(f"Could not resume scanning: {error}", file=sys.stderr)
+                        else:
+                            self.scan_resumed = True
             else:
                 print("Serial replies are out of sync. Power-cycle the scanner if it shows Remote Mode.",
                       file=sys.stderr)

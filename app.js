@@ -26,6 +26,12 @@ async function request(action, data = {}) {
     const result = await response.json();
     throw new Error(result.error);
   }
+  const scanResumed = response.headers.get("X-Scanner-Scan-Resumed");
+  if (scanResumed !== null || action === "live-key" && data.key === "scan") {
+    const status = element("scan-resume-status");
+    status.hidden = scanResumed !== "0";
+    showStatus(status, status.hidden ? "" : "The scanner did not confirm automatic resume. Press Scan.", !status.hidden);
+  }
   return response;
 }
 
@@ -186,7 +192,7 @@ for (const [id, enabled] of [["quick-key-read", null], ["quick-key-on", true], [
     run(quickKeyStatus, "Checking scanner quick key…", async () => {
       const result = await (await request("site-quick-key", { key: quickKeyNumber.valueAsNumber, enabled })).json();
       const state = result.enabled === null ? "unassigned" : result.enabled ? "on" : "off";
-      showStatus(quickKeyStatus, `Quick key ${result.key} is ${state}. Press Scan to resume if needed.`);
+      showStatus(quickKeyStatus, `Quick key ${result.key} is ${state}.`);
     });
   });
 }
@@ -214,7 +220,7 @@ element("export").addEventListener("click", () => {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    showStatus(status, "Snapshot downloaded. Press Scan on the radio to resume.");
+    showStatus(status, "Snapshot downloaded.");
   });
 });
 
@@ -295,7 +301,7 @@ element("program").addEventListener("click", () => {
   run(importStatus, "Writing and verifying channels. Keep the scanner connected…", async () => {
     const result = await (await request("program", input)).json();
     clearPreview();
-    showStatus(importStatus, `Created ${result.system}. Press Scan on the radio to resume.`);
+    showStatus(importStatus, `Created ${result.system}.`);
   });
 });
 
@@ -381,7 +387,7 @@ element("p25-program").addEventListener("click", () => {
   run(p25Status, "Writing P25 sites and talkgroups. Keep the scanner connected…", async () => {
     const result = await (await request("p25-program", { config })).json();
     clearP25Preview();
-    showStatus(p25Status, `Created ${result.system}. Press Scan on the radio to resume.`);
+    showStatus(p25Status, `Created ${result.system}.`);
   });
 });
 
@@ -410,7 +416,7 @@ element("read-settings").addEventListener("click", () => {
     }
     element("settings-fields").replaceChildren(grid);
     settingsForm.hidden = false;
-    showStatus(settingsStatus, "Settings loaded. Press Scan on the radio to resume.");
+    showStatus(settingsStatus, "Settings loaded.");
   });
 });
 
@@ -433,6 +439,6 @@ settingsForm.addEventListener("submit", event => {
     for (const setting of settings) {
       if (Object.hasOwn(saved, setting.key)) setting.value = saved[setting.key];
     }
-    showStatus(settingsStatus, "Settings saved. Press Scan on the radio to resume.");
+    showStatus(settingsStatus, "Settings saved.");
   });
 });

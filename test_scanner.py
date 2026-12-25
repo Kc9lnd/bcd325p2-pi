@@ -41,6 +41,30 @@ class ScannerTests(unittest.TestCase):
         self.addCleanup(lambda: self.assertFalse(port.exchanges))
         return Scanner(port)
 
+    def test_resume_scan_preserves_a_rejected_write(self):
+        radio = self.radio([
+            ("PRG", "PRG,OK"), ("SIF,2", "SIF,NG"), ("EPG", "EPG,OK"),
+            ("KEY,S,P", "KEY,OK"),
+        ])
+        with self.assertRaisesRegex(Rejected, "SIF: scanner returned NG"):
+            with radio.programming(resume_scan=True):
+                radio.ask("SIF", 2)
+        self.assertTrue(radio.scan_resumed)
+
+    def test_resume_scan_waits_for_programming_exit(self):
+        radio = self.radio([("PRG", "PRG,OK"), ("EPG", "EPG,NG")])
+        with self.assertRaisesRegex(Rejected, "EPG: scanner returned NG"):
+            with radio.programming(resume_scan=True):
+                pass
+        self.assertIsNone(radio.scan_resumed)
+
+    def test_resume_failure_can_be_reported_after_successful_programming(self):
+        radio = self.radio([("PRG", "PRG,OK"), ("EPG", "EPG,OK"), ("KEY,S,P", "KEY,NG")])
+        with redirect_stderr(io.StringIO()):
+            with radio.programming(resume_scan=True):
+                pass
+        self.assertFalse(radio.scan_resumed)
+
     def test_snapshot_follows_channel_chain(self):
         radio = self.radio([
             ("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.00.00"),

@@ -4,7 +4,7 @@ import json
 import re
 
 from dmr import row_from_reply
-from scanner import AUDIO, MODES, ScannerError, display_mhz, frequency, name
+from scanner import AUDIO, MODES, Rejected, ScannerError, display_mhz, frequency, name
 from trunk import TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, fields, frequency_entry, integer
 
 SYSTEMS = {"CNV": "Conventional", "P25S": "P25 Standard", "TRBO": "MotoTRBO DMR"}
@@ -198,7 +198,13 @@ def save_details(radio, plan):
             args[position] = int(value == "ID Search")
         else:
             args[position] = int(value)
-    radio.set(command, key, *args)
+    try:
+        radio.set(command, key, *args)
+    except Rejected as error:
+        if command == "SIF":
+            raise ScannerError(f"Scanner declined the settings write for site {key}. "
+                               f"Reload the site to confirm its values. ({error})") from error
+        raise
     actual = read_details(command, radio.ask(command, key, minimum=5 if command != "TRN" else 1))
     if any(actual.get(field) != value for field, value in plan["after"].items()):
         raise ScannerError("The scanner returned different settings after saving. Reload the selection.")

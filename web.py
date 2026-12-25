@@ -71,42 +71,9 @@ class Radio:
                     return {"sent": system}
                 if action == "live-volume":
                     return adjust_volume(scanner, **system)
-                with scanner.programming():
-                    if action == "site-quick-key":
-                        return scanner.site_quick_key(system, groups)
-                    if action == "export":
-                        return scanner.snapshot(firmware)
-                    if action == "rr-targets":
-                        return {"systems": targets(scanner)}
-                    if action == "rr-preview":
-                        return plan_import(scanner, system)
-                    if action == "rr-program":
-                        return apply_import(scanner, system, groups)
-                    if action == "memory":
-                        return read_memory(scanner, system)
-                    if action == "memory-preview":
-                        return prepare_operation(scanner, system)
-                    if action == "memory-save":
-                        return apply_operation(scanner, system, groups)
-                    if action == "dmr-systems":
-                        return read_systems(scanner)
-                    if action == "dmr-sites":
-                        return read_sites(scanner, system)
-                    if action == "dmr-site":
-                        return read_site(scanner, system, groups)
-                    if action == "dmr-preview":
-                        return get_plan(scanner, system)
-                    if action == "dmr-save":
-                        return apply_update(scanner, system, groups)
-                    if action == "settings":
-                        return {"settings": read_settings(scanner)}
-                    if action == "settings-save":
-                        return {"saved": write_settings(scanner, system)}
-                    if action == "p25-program":
-                        index = program_p25(scanner, system)
-                        return {"system": system["name"], "index": index}
-                    index = scanner.import_system(system, groups)
-                return {"system": system, "index": index}
+                with scanner.programming(resume_scan=True):
+                    result = self.programming_action(scanner, firmware, action, system, groups)
+                return {**result, "_scan_resumed": scanner.scan_resumed}
         except OSError as error:
             if error.errno in (errno.EAGAIN, errno.EBUSY):
                 raise Busy("The USB port is busy. Close the other scanner app or pause the "
@@ -114,6 +81,44 @@ class Radio:
             raise
         finally:
             self.lock.release()
+
+    @staticmethod
+    def programming_action(scanner, firmware, action, system, groups):
+        if action == "site-quick-key":
+            return scanner.site_quick_key(system, groups)
+        if action == "export":
+            return scanner.snapshot(firmware)
+        if action == "rr-targets":
+            return {"systems": targets(scanner)}
+        if action == "rr-preview":
+            return plan_import(scanner, system)
+        if action == "rr-program":
+            return apply_import(scanner, system, groups)
+        if action == "memory":
+            return read_memory(scanner, system)
+        if action == "memory-preview":
+            return prepare_operation(scanner, system)
+        if action == "memory-save":
+            return apply_operation(scanner, system, groups)
+        if action == "dmr-systems":
+            return read_systems(scanner)
+        if action == "dmr-sites":
+            return read_sites(scanner, system)
+        if action == "dmr-site":
+            return read_site(scanner, system, groups)
+        if action == "dmr-preview":
+            return get_plan(scanner, system)
+        if action == "dmr-save":
+            return apply_update(scanner, system, groups)
+        if action == "settings":
+            return {"settings": read_settings(scanner)}
+        if action == "settings-save":
+            return {"saved": write_settings(scanner, system)}
+        if action == "p25-program":
+            index = program_p25(scanner, system)
+            return {"system": system["name"], "index": index}
+        index = scanner.import_system(system, groups)
+        return {"system": system, "index": index}
 
 
 class Server(ThreadingHTTPServer):
@@ -222,6 +227,9 @@ class Handler(BaseHTTPRequestHandler):
                 message += " Some settings may have been saved. Read them again before retrying."
             self.respond_json(503, {"error": message})
         else:
+            scan_resumed = result.pop("_scan_resumed", None)
+            if scan_resumed is not None:
+                headers["X-Scanner-Scan-Resumed"] = str(int(scan_resumed))
             self.respond_json(200, result, **headers)
 
     def dispatch(self, data):

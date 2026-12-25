@@ -366,6 +366,6 @@ memApply.addEventListener("click", () => {
       if (saved) memContainer.selectedOptions[0].textContent = memContainerLabel(saved);
       memRenderRows();
     }
-    showStatus(memStatus, `${message} Press Scan on the radio to resume.`);
+    showStatus(memStatus, message);
   });
 });
