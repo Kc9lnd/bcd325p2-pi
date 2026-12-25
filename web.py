@@ -22,6 +22,7 @@ from scanner import (BAUD_RATES, LIVE_KEYS, MODEL, ScannerError, connect, displa
                      find_scanner_port, name, parse_csv)
 
 TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
+LOOPBACK = ipaddress.IPv4Network("127.0.0.0/8")
 MAX_REQUEST = 256 * 1024
 PROJECT_ROOT = Path(__file__).resolve().parent
 ASSETS = {
@@ -127,7 +128,10 @@ class Server(ThreadingHTTPServer):
 
     def __init__(self, address, radio, password):
         self.radio = radio
-        self.authorization = b"Basic " + base64.b64encode(f"{USERNAME}:{password}".encode("ascii"))
+        self.authorization = (
+            b"Basic " + base64.b64encode(f"{USERNAME}:{password}".encode("ascii"))
+            if password is not None else None
+        )
         super().__init__(address, Handler)
         host, port = self.server_address
         self.hosts = {f"{host}:{port}"}
@@ -164,11 +168,17 @@ class Handler(BaseHTTPRequestHandler):
         if host not in self.server.hosts:
             self.respond_json(400, {"error": "Open the address printed on the Pi."})
             return False
-        supplied = self.headers.get("Authorization", "").encode("utf-8")
-        if not secrets.compare_digest(self.server.authorization, supplied):
-            self.respond_json(401, {"error": "Sign in using the credentials shown on the Pi."},
-                              **{"WWW-Authenticate": 'Basic realm="BCD325P2 Pi"'})
-            return False
+        if self.server.authorization is None:
+            network = LOOPBACK if self.server.server_address[0] == "127.0.0.1" else TAILNET
+            if ipaddress.IPv4Address(self.client_address[0]) not in network:
+                self.respond_json(403, {"error": "Open the app from this Pi or an allowed Tailscale device."})
+                return False
+        else:
+            supplied = self.headers.get("Authorization", "").encode("utf-8")
+            if not secrets.compare_digest(self.server.authorization, supplied):
+                self.respond_json(401, {"error": "Sign in using the credentials shown on the Pi."},
+                                  **{"WWW-Authenticate": 'Basic realm="BCD325P2 Pi"'})
+                return False
         if self.command == "POST" and self.headers.get("Origin") != f"http://{host}":
             self.respond_json(403, {"error": "Open the app directly to send scanner commands."})
             return False
@@ -336,15 +346,17 @@ def main():
                         help="127.0.0.1 or the Pi's Tailscale IPv4 address")
     parser.add_argument("--http-port", default=8765, type=int, choices=range(1024, 65536),
                         metavar="PORT")
+    parser.add_argument("--no-login", action="store_true", help="Skip browser sign-in for local or private Tailscale access")
     args = parser.parse_args()
     if str(args.bind) != "127.0.0.1" and args.bind not in TAILNET:
         parser.error("--bind must be 127.0.0.1 or this Pi's Tailscale IPv4 address")
-    password = secrets.token_urlsafe(18)
+    password = None if args.no_login else secrets.token_urlsafe(18)
     try:
         with Server((str(args.bind), args.http_port), Radio(args.port, args.baud), password) as server:
+            access = "Browser sign-in disabled" if password is None else f"Username: {USERNAME}\nPassword: {password}"
             print(f"Open http://{args.bind}:{args.http_port}\n"
                   f"USB port: {args.port or 'automatic detection'}\n"
-                  f"Username: {USERNAME}\nPassword: {password}", flush=True)
+                  f"{access}", flush=True)
             try:
                 server.serve_forever()
             except KeyboardInterrupt:

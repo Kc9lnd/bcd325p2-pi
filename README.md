@@ -31,10 +31,10 @@ Automatic detection looks for the BCD325P2 USB device. To choose a device manual
 Start the programmer from its project directory on the Pi. It finds the BCD325P2 USB port automatically and shows the detected device, serial speed, model, and firmware on the page. Use the Pi’s Tailscale IPv4 address for iPad access.
 
 ```sh
-python3 web.py --bind "$(tailscale ip -4)"
+python3 web.py --bind "$(tailscale ip -4)" --no-login
 ```
 
-Keep that terminal running. The app version appears next to BCD325P2 in the page header, and the radio firmware version appears after **Check scanner**. On your iPad, connect to Tailscale, open the exact HTTP address printed by the Pi in Safari, and enter the displayed username (`scanner`) and password. The password changes each time you start the server. The app accepts requests at the printed address. Use it on your private Tailscale network without forwarding the port publicly.
+Keep that terminal running. The app version appears next to BCD325P2 in the page header, and the radio firmware version appears after **Check scanner**. On your iPad, connect to Tailscale and open the exact HTTP address printed by the Pi in Safari. With `--no-login`, devices that can reach the app over your tailnet can issue scanner commands. Use a private tailnet and keep the app off the public internet. Omit `--no-login` to use the generated username (`scanner`) and password printed on startup.
 
 Select **Check scanner** first. **Export channels** downloads a JSON snapshot. To add channels, open a CSV from Files, paste CSV text, or select **Load example CSV**. Enter a new system name and select **Preview channels**. Review the rows, then choose **Write new system to scanner** and confirm.
 

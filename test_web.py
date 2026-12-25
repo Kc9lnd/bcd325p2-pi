@@ -54,6 +54,38 @@ class WebTests(unittest.TestCase):
         self.assertIn("Basic", headers["WWW-Authenticate"])
         self.assertEqual(self.call("/")[0], 200)
 
+    def test_no_login_allows_direct_requests_and_still_checks_host_and_origin(self):
+        radio = Mock(spec=Radio)
+        radio.run.return_value = {"model": "BCD325P2"}
+        with Server(("127.0.0.1", 0), radio, None) as server:
+            host, port = server.server_address
+            address = f"{host}:{port}"
+            thread = Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                connection = HTTPConnection(host, port, timeout=3)
+                self.addCleanup(connection.close)
+                connection.request("GET", "/")
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertIsNone(response.getheader("WWW-Authenticate"))
+                response.read()
+                for request_host, origin, expected in [
+                    ("example.invalid", f"http://{address}", 400),
+                    (address, "http://example.invalid", 403),
+                    (address, f"http://{address}", 200),
+                ]:
+                    connection.request("POST", "/api/identify", "{}", {
+                        "Host": request_host, "Origin": origin, "Content-Type": "application/json",
+                    })
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, expected)
+                    response.read()
+                radio.run.assert_called_once_with("identify")
+            finally:
+                server.shutdown()
+                thread.join()
+
     def test_foreign_origin_and_host_cannot_program(self):
         self.assertEqual(self.call("/api/program", {}, origin="http://example.invalid")[0], 403)
         self.assertEqual(self.call("/api/program", {}, host="example.invalid")[0], 400)
