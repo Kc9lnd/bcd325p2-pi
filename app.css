@@ -41,7 +41,7 @@ h3 { font-size: 1.1rem; }
 .page-header { margin-bottom: 29px; }
 .page-header > p:last-child { margin-top: 12px; }
 
-.connection, .import, .export {
+.connection, .import {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 13px;
@@ -57,9 +57,6 @@ h3 { font-size: 1.1rem; }
   margin-bottom: 16px;
 }
 
-.workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
-.export { align-self: start; }
-.export button { margin-top: 17px; }
 
 form { margin-top: 24px; }
 label { display: block; margin: 16px 0 7px; font-weight: 600; }
@@ -110,13 +107,12 @@ td:nth-child(3) { font-variant-numeric: tabular-nums; }
 
 @media (max-width: 740px) {
   main { padding-top: 38px; }
-  .workspace { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 480px) {
   main { width: calc(100% - 28px); }
   .connection { align-items: flex-start; flex-direction: column; }
-  .connection, .import, .export { padding: 18px; }
+  .connection, .import { padding: 18px; }
 }
 
 .jump-links { display: flex; flex-wrap: wrap; gap: 18px; margin: 20px 0; }
@@ -195,6 +191,7 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 .scanner-indicators { margin-top: 7px; color: #b4d4ad; font-size: 0.83em; }
 .live-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .live-keys button { padding-inline: 8px; }
+.live-keys .live-select { grid-column: 1 / -1; }
 .live-keypad { margin-top: 12px; }
 .keypad-grid {
   display: grid;

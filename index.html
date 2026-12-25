@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.8.2</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.8.3</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -58,6 +58,7 @@
             <button type="button" data-live-key="hold">Hold / Resume</button>
             <button type="button" data-live-key="previous">Scroll up</button>
             <button type="button" data-live-key="next">Scroll down</button>
+            <button type="button" class="live-select" data-live-key="scroll-press">Select / Knob</button>
           </div>
           <section class="live-keypad" aria-labelledby="live-keypad-title">
             <h3 id="live-keypad-title">Scanner keypad</h3>
@@ -65,7 +66,6 @@
               <button type="button" data-live-key="menu">Menu</button>
               <button type="button" data-live-key="function">Func</button>
               <button type="button" data-live-key="lockout">Lockout</button>
-              <button type="button" data-live-key="scroll-press">Select / Knob</button>
               <button type="button" data-live-key="light">Light</button>
             </div>
             <div class="keypad-grid" role="group" aria-label="Numeric keypad">
@@ -111,7 +111,11 @@
     <section class="import full-width" aria-labelledby="memory-title">
       <h2 id="memory-title">Manage scanner memory</h2>
       <p>Browse saved conventional, P25 Standard, and MotoTRBO systems. Compare duplicate names by memory index.</p>
-      <div class="actions"><button id="mem-read" type="button">Read saved systems</button></div>
+      <div class="actions">
+        <button id="mem-read" type="button">Read saved systems</button>
+        <button id="export" type="button">Export channels</button>
+      </div>
+      <p id="export-status" class="feedback" role="status"></p>
       <p id="mem-status" class="feedback" role="status"></p>
 
       <div id="mem-picker" class="settings-grid" hidden>
@@ -249,50 +253,41 @@
       </section>
     </section>
 
-    <div class="workspace">
-      <section class="import" aria-labelledby="import-title">
-        <h2 id="import-title">Add a conventional system</h2>
-        <p>Choose your channel list and review it before writing to the scanner.</p>
-        <form id="import-form">
-          <label for="system">System name</label>
-          <input id="system" name="system" type="text" maxlength="16" placeholder="e.g. Local Weather" required>
-          <small>Up to 16 characters. Use a new name for each system.</small>
-          <label for="channels">Open a channel CSV (optional)</label>
-          <input id="channels" name="channels" type="file" aria-describedby="csv-help">
-          <small id="csv-help">Choose a CSV from Files or paste its contents below. Scanner snapshots are JSON.</small>
-          <label for="csv-text">Channel list (CSV)</label>
-          <textarea id="csv-text" rows="5" spellcheck="false"
-                    placeholder="group,name,frequency_mhz,modulation,audio_type"></textarea>
-          <div class="actions">
-            <button class="primary" type="submit" id="preview-button">Preview channels</button>
-            <button type="button" id="csv-example">Load example CSV</button>
-            <a href="/example-channels.csv" download>Download example CSV</a>
-          </div>
-        </form>
-        <p class="feedback" id="import-status" role="status"></p>
-        <section class="preview" id="preview" hidden aria-labelledby="preview-title">
-          <h3 id="preview-title">Channel preview</h3>
-          <p id="preview-count"></p>
-          <div class="table-scroll" tabindex="0" aria-label="Channel preview table">
-            <table>
-              <thead><tr>
-                <th scope="col">Group</th><th scope="col">Channel</th>
-                <th scope="col">MHz</th><th scope="col">Mode</th><th scope="col">Audio</th>
-              </tr></thead>
-              <tbody id="preview-rows"></tbody>
-            </table>
-          </div>
-          <button class="primary" id="program" type="button">Write new system to scanner</button>
-        </section>
+    <section class="import full-width" aria-labelledby="import-title">
+      <h2 id="import-title">Add a conventional system</h2>
+      <p>Choose your channel list and review it before writing to the scanner.</p>
+      <form id="import-form">
+        <label for="system">System name</label>
+        <input id="system" name="system" type="text" maxlength="16" placeholder="e.g. Local Weather" required>
+        <small>Up to 16 characters. Use a new name for each system.</small>
+        <label for="channels">Open a channel CSV (optional)</label>
+        <input id="channels" name="channels" type="file" aria-describedby="csv-help">
+        <small id="csv-help">Choose a CSV from Files or paste its contents below. Scanner snapshots are JSON.</small>
+        <label for="csv-text">Channel list (CSV)</label>
+        <textarea id="csv-text" rows="5" spellcheck="false"
+                  placeholder="group,name,frequency_mhz,modulation,audio_type"></textarea>
+        <div class="actions">
+          <button class="primary" type="submit" id="preview-button">Preview channels</button>
+          <button type="button" id="csv-example">Load example CSV</button>
+          <a href="/example-channels.csv" download>Download example CSV</a>
+        </div>
+      </form>
+      <p class="feedback" id="import-status" role="status"></p>
+      <section class="preview" id="preview" hidden aria-labelledby="preview-title">
+        <h3 id="preview-title">Channel preview</h3>
+        <p id="preview-count"></p>
+        <div class="table-scroll" tabindex="0" aria-label="Channel preview table">
+          <table>
+            <thead><tr>
+              <th scope="col">Group</th><th scope="col">Channel</th>
+              <th scope="col">MHz</th><th scope="col">Mode</th><th scope="col">Audio</th>
+            </tr></thead>
+            <tbody id="preview-rows"></tbody>
+          </table>
+        </div>
+        <button class="primary" id="program" type="button">Write new system to scanner</button>
       </section>
-
-      <aside class="export" aria-labelledby="export-title">
-        <h2 id="export-title">Scanner memory</h2>
-        <p>Download a JSON snapshot of conventional channels, P25 Standard sites and talkgroups, and MotoTRBO sites.</p>
-        <button type="button" id="export">Export channels</button>
-        <p class="feedback" id="export-status" role="status"></p>
-      </aside>
-    </div>
+    </section>
 
     <section class="import full-width" aria-labelledby="p25-title">
       <h2 id="p25-title">Add a P25 trunked system</h2>
