@@ -1,4 +1,4 @@
-# BCD325P2 Linux Programmer
+# Uniden Scanner Programmer
 
 An MIT-licensed browser and command-line programmer for the Uniden BCD325P2 and BCD996P2. Run the programmer on Linux and open it in a browser, locally or over Tailscale. The web app also runs on Windows 11. See the test status and installation steps below.
 
