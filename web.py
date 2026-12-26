@@ -366,26 +366,64 @@ class Handler(BaseHTTPRequestHandler):
         return {"system": system, "groups": len(groups), "channels": channels}, {}
 
 
+def desktop_browser_environment():
+    environment = os.environ.copy()
+    pane = environment.get("TMUX_PANE")
+    if not pane or not environment.get("TMUX"):
+        return environment
+
+    # A shell already running inside tmux can miss variables from a later desktop attach.
+    display_variables = {"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY",
+                         "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
+    try:
+        session = subprocess.check_output(
+            ["tmux", "display-message", "-p", "-t", pane, "#{session_id}"],
+            text=True, timeout=1, stderr=subprocess.DEVNULL,
+        ).strip()
+        if not session:
+            return environment
+        session_environment = subprocess.check_output(
+            ["tmux", "show-environment", "-t", session],
+            text=True, timeout=1, stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return environment
+    for line in session_environment.splitlines():
+        key, _, value = line.partition("=")
+        if key in display_variables and value and not environment.get(key):
+            environment[key] = value
+    return environment
+
+
 def open_browser(url):
-    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
-        # Start a graphical browser directly so a terminal browser cannot take over the console.
-        for browser in ("chromium", "chromium-browser", "firefox", "firefox-esr",
-                        "google-chrome", "google-chrome-stable", "brave-browser",
-                        "microsoft-edge", "vivaldi", "opera", "epiphany", "midori"):
-            executable = shutil.which(browser)
-            if executable is None:
-                continue
-            try:
-                process = subprocess.Popen([executable, url], start_new_session=True,
-                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                           stderr=subprocess.DEVNULL)
-                if process.wait(timeout=1) == 0:
-                    return
-            except subprocess.TimeoutExpired:
-                return  # The graphical browser is still running.
-            except OSError:
-                continue
-    print(f"Could not open a desktop browser automatically. Open {url} in your browser.", flush=True)
+    environment = desktop_browser_environment()
+    if not (environment.get("DISPLAY") or environment.get("WAYLAND_DISPLAY")):
+        print(f"This terminal has no desktop display. Open {url} in the Pi desktop browser, "
+              "or run --open-browser from a fresh desktop terminal.", flush=True)
+        return
+    attempted = []
+    # Start a graphical browser directly so a terminal browser cannot take over the console.
+    for browser in ("chromium", "chromium-browser", "firefox", "firefox-esr",
+                    "google-chrome", "google-chrome-stable", "brave-browser",
+                    "microsoft-edge", "vivaldi", "opera", "epiphany", "midori"):
+        executable = shutil.which(browser)
+        if executable is None:
+            continue
+        attempted.append(browser)
+        try:
+            process = subprocess.Popen([executable, url], start_new_session=True, env=environment,
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL)
+            if process.wait(timeout=1) == 0:
+                return
+        except subprocess.TimeoutExpired:
+            return  # The graphical browser is still running.
+        except OSError:
+            continue
+    reason = f"Could not start a desktop browser ({', '.join(attempted)})." if attempted else (
+        "No supported desktop browser was found on PATH."
+    )
+    print(f"{reason} Open {url} in your browser.", flush=True)
 
 
 def main():

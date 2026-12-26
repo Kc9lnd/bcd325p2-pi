@@ -11,7 +11,32 @@ from unittest.mock import Mock, patch
 
 from test_scanner import SerialScript
 from scanner import Scanner, ScannerError, find_scanner_port
-from web import Busy, MAX_REQUEST, Radio, Server
+from web import Busy, MAX_REQUEST, Radio, Server, open_browser
+
+
+class BrowserLaunchTests(unittest.TestCase):
+    def test_existing_tmux_shell_uses_display_from_its_session(self):
+        url = "http://127.0.0.1:8765"
+        with patch.dict("os.environ", {"TMUX": "/tmp/tmux,4,0", "TMUX_PANE": "%2"}, clear=True), \
+                patch("web.subprocess.check_output", side_effect=[
+                    "$1\n", "WAYLAND_DISPLAY=wayland-0\nXDG_RUNTIME_DIR=/run/user/1000\nBROWSER=lynx\n",
+                ]) as command, patch("web.shutil.which", return_value="/usr/bin/chromium"), \
+                patch("web.subprocess.Popen") as launch:
+            launch.return_value.wait.return_value = 0
+            open_browser(url)
+        self.assertEqual(command.call_args_list[1].args[0], ["tmux", "show-environment", "-t", "$1"])
+        self.assertEqual(launch.call_args.args[0], ["/usr/bin/chromium", url])
+        environment = launch.call_args.kwargs["env"]
+        self.assertEqual(environment["WAYLAND_DISPLAY"], "wayland-0")
+        self.assertEqual(environment["XDG_RUNTIME_DIR"], "/run/user/1000")
+        self.assertNotIn("BROWSER", environment)
+
+    def test_missing_display_does_not_start_a_terminal_browser(self):
+        with patch.dict("os.environ", {"BROWSER": "lynx"}, clear=True), \
+                patch("web.subprocess.Popen") as launch, patch("builtins.print") as output:
+            open_browser("http://127.0.0.1:8765")
+        launch.assert_not_called()
+        self.assertIn("This terminal has no desktop display", output.call_args.args[0])
 
 
 class WebTests(unittest.TestCase):

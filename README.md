@@ -44,7 +44,7 @@ From a terminal on the Pi or Ubuntu desktop, add `--open-browser` to launch Chro
 python3 web.py --no-login --open-browser
 ```
 
-If the terminal has no desktop session or the browser cannot start, the app keeps running and prints the URL for you to open manually. Omit `--no-login` to keep browser sign-in enabled.
+If you run inside tmux, the launcher also checks that session for desktop display settings. If the terminal has no desktop display or the browser cannot start, the app keeps running. Open the printed URL in the browser on the Pi desktop, or stop the old server and retry from a fresh desktop terminal outside tmux. Omit `--no-login` to keep browser sign-in enabled.
 
 ## Connect from another device over Tailscale
 
