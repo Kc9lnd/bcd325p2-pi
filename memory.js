@@ -31,6 +31,9 @@ let memDraft = null;
 let memInitialDetails = null;
 let memRevision = 0;
 let quickKeyGuide = null;
+let memKeyUsage = null;
+const memKeyUsagePanel = element("mem-key-usage");
+const memKeyUsageStatus = element("mem-key-usage-status");
 
 function memOptions(control, prompt, choices) {
   control.replaceChildren(new Option(prompt, ""), ...choices);
@@ -48,6 +51,8 @@ function memCloseEditor() {
   memInitialDetails = null;
   memEditor.hidden = true;
   memBulkKeys.hidden = true;
+  memKeyUsagePanel.hidden = true;
+  memKeyUsage = null;
   element("mem-band-panel").hidden = true;
   memClearPreview();
 }
@@ -157,6 +162,74 @@ function memBulkSiteRows() {
   return Array.from(memBulkKeyRows.rows);
 }
 
+function memShowKeyUsage(slot) {
+  element(slot).append(memKeyUsagePanel);
+  memKeyUsagePanel.hidden = false;
+  element("mem-key-usage-list").hidden = true;
+  element("mem-key-usage-list").open = false;
+  showStatus(memKeyUsageStatus, "");
+}
+
+function memUpdateKeyOptions() {
+  if (!memKeyUsage) return;
+  const rows = memBulkKeys.hidden ? [] : memBulkSiteRows();
+  const draft = new Map(rows.map(row => [row, row.querySelector("select").value])
+    .filter(([row, key]) => key !== row.dataset.current)
+    .map(([row, key]) => [Number(row.dataset.index), key]));
+  const byKey = new Map();
+  function add(key, owner) {
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(owner);
+  }
+  for (const owner of memKeyUsage.assignments) {
+    if (!draft.has(owner.site)) add(owner.key, owner);
+  }
+  for (const [site, key] of draft) add(key, {site});
+
+  function labelOptions(field, site) {
+    for (const option of field.options) {
+      if (option.value === "none") continue;
+      const owners = byKey.get(option.value) ?? [];
+      const others = owners.filter(owner => site === undefined || owner.site !== site);
+      const label = others.length ? `Used by ${others.length}`
+        : owners.length ? "This site" : memKeyUsage.complete ? "Free" : "Unknown";
+      option.textContent = `${option.value} · ${label}`;
+    }
+  }
+  if (rows.length) {
+    labelOptions(element("mem-common-site-key"));
+    for (const row of rows) labelOptions(row.querySelector("select"), Number(row.dataset.index));
+  } else {
+    labelOptions(element("mem-field-quick_key"), memDraft.selection.container);
+  }
+}
+
+element("mem-read-key-usage").addEventListener("click", () => {
+  run(memKeyUsageStatus, "Reading quick key assignments from the scanner…", async () => {
+    memKeyUsage = await (await request("quick-key-usage")).json();
+    const saved = new Map();
+    for (const owner of memKeyUsage.assignments) {
+      if (!saved.has(owner.key)) saved.set(owner.key, []);
+      saved.get(owner.key).push(owner);
+    }
+    const list = Array.from(saved).sort(([a], [b]) => Number(a) - Number(b)).map(([key, owners]) => {
+      const item = document.createElement("li");
+      const names = owners.map(owner => owner.site === null
+        ? `${owner.system_name} (system ${owner.system})`
+        : `${owner.system_name} / ${owner.site_name} (site ${owner.site})`);
+      item.textContent = `${key} · ${names.join("; ")}`;
+      return item;
+    });
+    element("mem-key-assignments").replaceChildren(...list);
+    element("mem-key-usage-list").hidden = !list.length;
+    memUpdateKeyOptions();
+    const draftNote = memBulkKeys.hidden ? "" : " Key choices also reflect edits in this form.";
+    showStatus(memKeyUsageStatus, memKeyUsage.complete
+      ? `${saved.size} quick keys are assigned in scanner memory.${draftNote}`
+      : `Some assignments could not be read. Unverified keys are marked Unknown.${draftNote}`);
+  });
+});
+
 memBulkKeyButton.addEventListener("click", () => {
   if (operationActive) return;
   memCloseEditor();
@@ -184,6 +257,7 @@ memBulkKeyButton.addEventListener("click", () => {
   memAllSites.checked = false;
   memAllSites.indeterminate = false;
   memBulkKeys.hidden = false;
+  memShowKeyUsage("mem-bulk-key-usage");
 });
 
 memAllSites.addEventListener("change", () => {
@@ -198,6 +272,7 @@ memBulkKeyRows.addEventListener("change", event => {
     memAllSites.indeterminate = count > 0 && count < rows.length;
   } else {
     memClearPreview();
+    memUpdateKeyOptions();
   }
 });
 
@@ -210,6 +285,7 @@ element("mem-fill-site-keys").addEventListener("click", () => {
   const key = element("mem-common-site-key").value;
   for (const row of selected) row.querySelector("select").value = key;
   memClearPreview();
+  memUpdateKeyOptions();
   showStatus(memStatus, "Quick keys updated in the form. Preview before saving.");
 });
 
@@ -381,6 +457,7 @@ function memOpenEditor(operation, title, values) {
     || operation.selection.section !== "sites" || !Object.hasOwn(values, "quick_key");
   element("mem-site-editor-help").hidden = operation.action !== "save-details" || operation.selection.section !== "sites";
   memEditor.hidden = false;
+  if (!element("mem-key-via-menu").hidden) memShowKeyUsage("mem-single-key-usage");
   memFields.querySelector("input, select")?.focus();
 }
 

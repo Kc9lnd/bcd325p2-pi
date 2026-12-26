@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from memory import apply_operation, prepare_operation, read_memory, validate_operation
+from memory import apply_operation, prepare_operation, read_memory, read_quick_key_usage, validate_operation
 from scanner import Scanner, ScannerError
 from test_scanner import SerialScript
 
@@ -32,6 +32,21 @@ class MemoryTests(unittest.TestCase):
         wire = SerialScript(exchanges)
         self.addCleanup(lambda: self.assertFalse(wire.exchanges))
         return Scanner(wire)
+
+    def test_quick_key_usage_counts_sites_and_systems_in_the_same_scan_bank(self):
+        conventional = system_record("CNV", "Weather")
+        conventional[2] = "06"
+        p25 = system_record("P25S", "County")
+        site = site_reply().split(",")[1:]
+        site[2] = "6"
+        radio = Mock(spec=Scanner)
+        radio.systems.return_value = [(20, conventional), (1, p25), (40, ["OTHER", "Unknown"])]
+        radio.chain.return_value = [(2, site)]
+        self.assertEqual(read_quick_key_usage(radio), {"complete": False, "assignments": [
+            {"key": "6", "system": 20, "system_name": "Weather", "site": None, "site_name": None},
+            {"key": "6", "system": 1, "system_name": "County", "site": 2, "site_name": "North"},
+        ]})
+        radio.chain.assert_called_once_with("SIF", "2", "2", 11, 15)
 
     def test_duplicate_dmr_site_delete_verifies_index_and_parent(self):
         target = [("SIF,2", site_reply(next_site="4")), ("TFQ,3", site_frequency())]

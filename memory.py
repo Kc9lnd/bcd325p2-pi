@@ -325,6 +325,28 @@ def save_details(radio, plan):
                            + ", ".join(mismatches) + ". Reload the selection.")
 
 
+def read_quick_key_usage(radio):
+    assignments = []
+    complete = True
+    for system, record in radio.systems():
+        system_type, system_name = record[:2]
+        if system_type not in CONTAINERS:
+            complete = False
+            continue
+        if "sites" in CONTAINERS[system_type]:
+            owners = [(index, site[1], read_details("SIF", site).get("quick_key"))
+                      for index, site, _ in containers(radio, system, record, "sites")]
+        else:
+            owners = [(None, None, read_details("SIN", record).get("quick_key"))]
+        for site, site_name, key in owners:
+            if key is None:
+                complete = False
+            elif key != "none":
+                assignments.append({"key": key, "system": system, "system_name": system_name,
+                                    "site": site, "site_name": site_name})
+    return {"assignments": assignments, "complete": complete}
+
+
 def read_memory(radio, selected=None):
     if selected is None:
         return {"systems": [system_summary(key, data) for key, data in get_systems(radio)]}

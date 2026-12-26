@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.9.6</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.9.7</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -152,6 +152,7 @@
       </div>
       <form class="preview" id="mem-site-keys" aria-labelledby="mem-site-keys-title" hidden>
         <h3 id="mem-site-keys-title">Site quick keys</h3>
+        <div id="mem-bulk-key-usage"></div>
         <div class="actions">
           <label for="mem-common-site-key">Quick key for selected sites</label>
           <select id="mem-common-site-key"></select>
@@ -192,11 +193,21 @@
       <form id="mem-editor" class="preview" hidden aria-labelledby="mem-editor-title">
         <h3 id="mem-editor-title">Edit entry</h3>
         <p id="mem-site-editor-help" hidden>Enter GPS coordinates as signed decimal degrees. Negative values mean south or west. The form shows the settings reported by this site.</p>
+        <div id="mem-single-key-usage"></div>
         <div class="settings-grid" id="mem-fields"></div>
         <div class="actions"><button class="primary" type="submit">Preview changes</button>
           <button type="button" id="mem-key-via-menu" hidden>Assign quick key using scanner menu</button>
           <button type="button" id="mem-cancel">Cancel</button></div>
       </form>
+
+      <div id="mem-key-usage" hidden>
+        <button type="button" id="mem-read-key-usage">Check used quick keys</button>
+        <p id="mem-key-usage-status" class="feedback" role="status"></p>
+        <details id="mem-key-usage-list" hidden>
+          <summary>See saved assignments by key</summary>
+          <ul id="mem-key-assignments"></ul>
+        </details>
+      </div>
 
       <section class="preview" id="mem-preview" hidden aria-labelledby="mem-preview-title">
         <h3 id="mem-preview-title">Review change</h3>
