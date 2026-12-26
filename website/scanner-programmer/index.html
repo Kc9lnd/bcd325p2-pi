@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Download the open-source browser programmer for the Uniden BCD325P2. Runs on a Raspberry Pi or Ubuntu with the scanner connected over USB.">
+  <title>BCD325P2 Scanner Programmer | MyMBnet.net</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #e2e8f0;
+      --muted: #a6b5ca;
+      --accent: #38bdf8;
+      --border: #334155;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.6; }
+    a { color: var(--accent); text-underline-offset: .22em; }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    header { border-bottom: 1px solid var(--border); }
+    nav, main, footer { width: min(100% - 2.5rem, 64rem); margin-inline: auto; }
+    nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem 1.5rem; padding-block: 1rem; }
+    nav a { color: var(--text); text-decoration: none; }
+    nav a:hover { color: var(--accent); }
+    .brand { font-weight: 750; font-size: 1.25rem; }
+    .brand span { color: var(--accent); }
+    .nav-links, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; }
+    main { padding-block: clamp(2rem, 6vw, 4.5rem) 2.5rem; }
+    h1, h2, h3 { line-height: 1.15; }
+    h1 { max-width: 16ch; margin: 0; font-size: clamp(2.25rem, 1.4rem + 3.8vw, 4.25rem); letter-spacing: -.035em; }
+    h2 { margin-block: 0 .85rem; font-size: 1.5rem; }
+    h3 { margin-block: 0 .4rem; font-size: 1.05rem; }
+    p { margin-block: 0 .85rem; }
+    .lead { max-width: 39rem; margin-block: 1rem 1.4rem; color: var(--muted); font-size: 1.1rem; }
+    .hero { display: grid; grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr); gap: 1.5rem 2rem; align-items: start; margin-bottom: 2.5rem; }
+    .card { padding: clamp(1rem, 3vw, 1.5rem); background: var(--card); border: 1px solid var(--border); border-radius: .85rem; }
+    .version-card { border-top: 3px solid var(--accent); }
+    .version { margin-bottom: .55rem; font-size: 1.45rem; font-weight: 700; overflow-wrap: anywhere; }
+    .version-note { color: var(--muted); font-size: .9rem; }
+    .button { display: inline-block; border-radius: .55rem; padding: .6rem 1rem; background: var(--accent); color: #082236; font-weight: 750; text-decoration: none; }
+    .button:hover { background: #7dd3fc; }
+    .feature-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; margin: 0 0 2rem; padding: 0; list-style: none; }
+    .feature-list p, .setup p { color: var(--muted); }
+    .feature-list p:last-child, .setup p:last-child { margin-bottom: 0; }
+    footer { padding-block: 1.1rem; border-top: 1px solid var(--border); color: var(--muted); font-size: .9rem; }
+
+    @media (max-width: 45rem) {
+      .hero, .feature-list { grid-template-columns: minmax(0, 1fr); }
+      .version-card { max-width: none; }
+    }
+  </style>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const source = "https://raw.githubusercontent.com/Kc9lnd/bcd325p2-pi/main/index.html";
+      const version = document.getElementById("current-version");
+      const note = document.getElementById("version-note");
+      const interval = 5 * 60 * 1000;
+      let lastAttempt = 0;
+      let current = null;
+
+      async function refreshVersion() {
+        if (document.hidden || Date.now() - lastAttempt < interval) return;
+        lastAttempt = Date.now();
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        try {
+          const response = await fetch(source, {
+            cache: "no-cache",
+            credentials: "omit",
+            signal: controller.signal,
+          });
+          if (!response.ok) throw new Error("GitHub source unavailable");
+          const html = await response.text();
+          const match = html.match(/class="app-version">\s*App\s+(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\s*</);
+          if (!match) throw new Error("Version missing from the app header");
+          current = match[1];
+          version.textContent = current;
+          note.textContent = "Read from the app on GitHub. Checks again every five minutes while this page is open.";
+        } catch {
+          version.textContent = current ? `${current} · Last known` : "Version unavailable";
+          note.textContent = "GitHub’s version could not be checked right now. The source and update history are linked below.";
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      version.textContent = "Checking GitHub…";
+      void refreshVersion();
+      setInterval(refreshVersion, interval);
+      document.addEventListener("visibilitychange", refreshVersion);
+    });
+  </script>
+</head>
+<body>
+  <header>
+    <nav aria-label="MyMBnet">
+      <a class="brand" href="https://mymbnet.net/">MyMBnet<span>.net</span></a>
+      <div class="nav-links">
+        <a href="https://mymbnet.net/">Home</a>
+        <a href="https://mymbnet.net/scanner.html">Live scanner</a>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div>
+        <h1>BCD325P2 Scanner Programmer</h1>
+        <p class="lead">Program your Uniden BCD325P2 from a browser. Plug the scanner into a Raspberry Pi or an Ubuntu computer over USB, then open the programmer on your phone, tablet, or computer.</p>
+        <div class="actions">
+          <a class="button" href="https://github.com/Kc9lnd/bcd325p2-pi/archive/refs/heads/main.zip">Download source ZIP</a>
+          <a href="https://github.com/Kc9lnd/bcd325p2-pi">View on GitHub</a>
+        </div>
+      </div>
+      <section class="card version-card" aria-labelledby="version-title">
+        <h2 id="version-title">Current GitHub version</h2>
+        <div role="status">
+          <p class="version" id="current-version">See update history</p>
+          <p class="version-note" id="version-note"></p>
+        </div>
+        <noscript><p class="version-note">See the update history for the current version.</p></noscript>
+        <a href="https://github.com/Kc9lnd/bcd325p2-pi/commits/main/">View update history</a>
+      </section>
+    </div>
+
+    <section aria-labelledby="features">
+      <h2 id="features">What you can do</h2>
+      <ul class="feature-list">
+        <li class="card">
+          <h3>Program channels and sites</h3>
+          <p>Manage conventional channels, P25 sites and talkgroups, and MotoTRBO DMR sites. Import P25 sites and talkgroups from RadioReference data.</p>
+        </li>
+        <li class="card">
+          <h3>Manage scanner memory</h3>
+          <p>Check used quick keys and memory capacity. Edit saved entries and export a scanner snapshot.</p>
+        </li>
+        <li class="card">
+          <h3>Control the scanner</h3>
+          <p>View the live display and signal bars, use the keypad, and configure Fire Tone-Out and NOAA weather alerts.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card setup" aria-labelledby="setup">
+      <h2 id="setup">Get started</h2>
+      <p>Follow the setup guide on the Linux computer connected to your scanner. The programmer runs there and serves the controls to your browser.</p>
+      <a href="https://github.com/Kc9lnd/bcd325p2-pi#readme">Read the setup guide</a>
+    </section>
+  </main>
+
+  <footer>MyMBnet.net · Open-source scanner programmer · MIT license</footer>
+</body>
+</html>
