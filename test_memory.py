@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from memory import apply_operation, prepare_operation, read_memory, read_quick_key_usage, validate_operation
+from memory import apply_operation, prepare_operation, read_memory, read_memory_usage, read_quick_key_usage, validate_operation
 from scanner import Scanner, ScannerError
 from test_scanner import SerialScript
 
@@ -32,6 +32,16 @@ class MemoryTests(unittest.TestCase):
         wire = SerialScript(exchanges)
         self.addCleanup(lambda: self.assertFalse(wire.exchanges))
         return Scanner(wire)
+
+    def test_memory_usage_uses_the_radio_percentage_and_counts(self):
+        radio = self.use_radio([("MEM", "MEM,44,14,43,2312,0")])
+        self.assertEqual(read_memory_usage(radio),
+                         {"percent": 44, "systems": 14, "sites": 43, "channels": 2312})
+
+    def test_memory_usage_rejects_out_of_range_counts(self):
+        radio = self.use_radio([("MEM", "MEM,100,501,43,25000,0")])
+        with self.assertRaisesRegex(ScannerError, "invalid systems value"):
+            read_memory_usage(radio)
 
     def test_quick_key_usage_counts_sites_and_systems_in_the_same_scan_bank(self):
         conventional = system_record("CNV", "Weather")

@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.10.1</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.10.2</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -138,6 +138,24 @@
         <button id="export" type="button">Export channels</button>
       </div>
       <p id="export-status" class="feedback" role="status"></p>
+      <section class="preview" aria-labelledby="memory-usage-title">
+        <h3 id="memory-usage-title">Scanner memory usage</h3>
+        <button id="mem-read-usage" type="button">Read memory usage</button>
+        <p id="mem-usage-status" class="feedback" role="status"></p>
+        <div id="mem-usage" hidden>
+          <p><strong id="mem-usage-percent"></strong></p>
+          <meter id="mem-usage-meter" aria-label="Scanner memory used" min="0" max="100"></meter>
+          <dl class="settings-grid memory-usage-totals">
+            <div><dt>Channels</dt><dd id="mem-usage-channels"></dd></div>
+            <div><dt>Systems</dt><dd id="mem-usage-systems"></dd></div>
+            <div><dt>Sites</dt><dd id="mem-usage-sites"></dd></div>
+          </dl>
+        </div>
+        <details>
+          <summary>Limits per trunked system</summary>
+          <p>Up to 500 talkgroup IDs, 20 groups, 256 sites, and 1,000 frequencies per system.</p>
+        </details>
+      </section>
       <p id="mem-status" class="feedback" role="status"></p>
 
       <div id="mem-picker" class="settings-grid" hidden>

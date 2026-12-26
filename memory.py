@@ -325,6 +325,17 @@ def save_details(radio, plan):
                            + ", ".join(mismatches) + ". Reload the selection.")
 
 
+def read_memory_usage(radio):
+    values = radio.ask("MEM", minimum=4)
+    usage = {}
+    for key, raw, limit in zip(("percent", "systems", "sites", "channels"), values, (100, 500, 1000, 25000)):
+        raw = raw.strip()
+        if not re.fullmatch(r"[0-9]{1,5}", raw) or int(raw) > limit:
+            raise ScannerError(f"MEM: scanner returned an invalid {key} value.")
+        usage[key] = int(raw)
+    return usage
+
+
 def read_quick_key_usage(radio):
     assignments = []
     complete = True

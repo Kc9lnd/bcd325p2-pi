@@ -109,6 +109,25 @@ function memReadSystems(message) {
 
 element("mem-read").addEventListener("click", () => memReadSystems());
 
+element("mem-read-usage").addEventListener("click", () => {
+  if (operationActive) return;
+  const panel = element("mem-usage");
+  const status = element("mem-usage-status");
+  run(status, "Reading memory usage from the scanner…", async () => {
+    panel.hidden = true;
+    const usage = await (await request("memory-usage")).json();
+    element("mem-usage-percent").textContent = `${usage.percent}% memory used`;
+    element("mem-usage-meter").value = usage.percent;
+    const format = new Intl.NumberFormat();
+    for (const [key, limit] of [["channels", 25000], ["systems", 500], ["sites", 1000]]) {
+      element(`mem-usage-${key}`).textContent = `${format.format(usage[key])} of ${format.format(limit)}`;
+    }
+    panel.hidden = false;
+    element("mem-read-usage").textContent = "Refresh memory usage";
+    showStatus(status, `Scanner reports ${usage.percent}% memory used.`);
+  });
+});
+
 memSystem.addEventListener("change", () => {
   if (operationActive) return;
   memWrap();

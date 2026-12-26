@@ -48,6 +48,14 @@ class WebTests(unittest.TestCase):
         response = connection.getresponse()
         return response.status, dict(response.getheaders()), response.read()
 
+    def test_memory_usage_route_returns_scanner_counts(self):
+        usage = {"percent": 44, "systems": 14, "sites": 43, "channels": 2312}
+        self.radio.run.return_value = usage.copy()
+        status, _, body = self.call("/api/memory-usage", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), usage)
+        self.radio.run.assert_called_once_with("memory-usage")
+
     def test_alert_settings_routes_validate_scope_and_values_before_using_usb(self):
         self.radio.run.return_value = {"saved": {"fips_1": "029095"}}
         path = "/api/alert-settings-save"
