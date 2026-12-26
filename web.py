@@ -9,10 +9,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import ipaddress
 import json
+import os
 from pathlib import Path
 import secrets
+import shutil
+import subprocess
 import threading
-import webbrowser
 
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
 from memory import apply_operation, prepare_operation, read_band_plan, read_memory, read_memory_usage, read_quick_key_usage, selector, validate_operation
@@ -365,12 +367,25 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def open_browser(url):
-    try:
-        if webbrowser.open(url, new=2):
-            return
-    except (OSError, webbrowser.Error):
-        pass
-    print(f"Could not open a browser automatically. Open {url} in your browser.", flush=True)
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        # Start a graphical browser directly so a terminal browser cannot take over the console.
+        for browser in ("chromium", "chromium-browser", "firefox", "firefox-esr",
+                        "google-chrome", "google-chrome-stable", "brave-browser",
+                        "microsoft-edge", "vivaldi", "opera", "epiphany", "midori"):
+            executable = shutil.which(browser)
+            if executable is None:
+                continue
+            try:
+                process = subprocess.Popen([executable, url], start_new_session=True,
+                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL)
+                if process.wait(timeout=1) == 0:
+                    return
+            except subprocess.TimeoutExpired:
+                return  # The graphical browser is still running.
+            except OSError:
+                continue
+    print(f"Could not open a desktop browser automatically. Open {url} in your browser.", flush=True)
 
 
 def main():
@@ -382,7 +397,7 @@ def main():
     parser.add_argument("--http-port", default=8765, type=int, choices=range(1024, 65536),
                         metavar="PORT")
     parser.add_argument("--no-login", action="store_true", help="Skip browser sign-in for local or private Tailscale access")
-    parser.add_argument("--open-browser", action="store_true", help="Open the app in the default browser on this computer")
+    parser.add_argument("--open-browser", action="store_true", help="Open the app in Chromium or another installed desktop browser")
     args = parser.parse_args()
     if str(args.bind) != "127.0.0.1" and args.bind not in TAILNET:
         parser.error("--bind must be 127.0.0.1 or this Pi's Tailscale IPv4 address")

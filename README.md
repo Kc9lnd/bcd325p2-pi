@@ -38,13 +38,13 @@ python3 web.py --no-login
 
 On that same computer, open [http://127.0.0.1:8765](http://127.0.0.1:8765) and choose **Check scanner**. The default address is loopback, so this command serves the app only on that computer.
 
-On a desktop, add `--open-browser` to open the page in the computer's default browser when the app starts.
+From a terminal on the Pi or Ubuntu desktop, add `--open-browser` to launch Chromium or another installed graphical browser when the app starts.
 
 ```sh
 python3 web.py --no-login --open-browser
 ```
 
-Use the URL printed in the terminal if a browser is unavailable. Omit `--no-login` to keep browser sign-in enabled.
+If the terminal has no desktop session or the browser cannot start, the app keeps running and prints the URL for you to open manually. Omit `--no-login` to keep browser sign-in enabled.
 
 ## Connect from another device over Tailscale
 
