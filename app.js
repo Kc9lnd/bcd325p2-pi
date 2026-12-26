@@ -449,6 +449,18 @@ function bindSettingsEditor(prefix, endpoint, selector = null, getTarget = () =>
       }
       loadedTarget = target;
       const grid = document.createDocumentFragment();
+      let codeFields = null;
+      if (target.profile === "same") {
+        codeFields = document.createElement("fieldset");
+        codeFields.className = "weather-code-fields settings-grid";
+        const legend = document.createElement("legend");
+        legend.textContent = "County codes";
+        const hint = document.createElement("p");
+        hint.className = "weather-code-hint";
+        hint.id = "weather-code-hint";
+        hint.textContent = "Enter six digits per box, including any leading zero. Clear a box to remove its code.";
+        codeFields.append(legend, hint);
+      }
       for (const setting of settings) {
         const field = document.createElement("div");
         const select = document.createElement(setting.choices ? "select" : "input");
@@ -461,15 +473,25 @@ function bindSettingsEditor(prefix, endpoint, selector = null, getTarget = () =>
         } else {
           select.type = "text";
           select.maxLength = setting.max_length;
-          if (!selector) select.placeholder = "Blank restores the default";
+          select.placeholder = setting.placeholder ?? (selector ? "" : "Blank restores the default");
+          if (setting.invalid_message) {
+            select.addEventListener("invalid", () => {
+              if (select.validity.patternMismatch) select.setCustomValidity(setting.invalid_message);
+            });
+            select.addEventListener("input", () => select.setCustomValidity(""));
+          }
           if (setting.pattern) select.pattern = setting.pattern;
           if (setting.input_mode) select.inputMode = setting.input_mode;
           select.setAttribute("autocomplete", "off");
         }
         select.value = setting.value;
         field.append(label, select);
-        grid.append(field);
+        const isSameCode = codeFields && setting.key.startsWith("fips_");
+        if (isSameCode) select.setAttribute("aria-describedby", "weather-code-hint");
+        (isSameCode ? codeFields : grid).append(field);
+        if (codeFields && setting.key === "name") field.className = "weather-group-name";
       }
+      if (codeFields && codeFields.children.length > 2) grid.append(codeFields);
       element(`${prefix}-fields`).replaceChildren(grid);
       settingsForm.hidden = false;
       showStatus(settingsStatus, "Settings loaded.");

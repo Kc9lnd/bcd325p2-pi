@@ -128,6 +128,10 @@ def read_alert_settings(radio, target):
             setting["max_length"] = {"name": 16, "frequency": 8, "tone_a": 6, "tone_b": 6}[key]
         else:
             setting.update(max_length=6, pattern="[0-9]{6}", input_mode="numeric")
+        if command == "SGP" and key == "name":
+            setting.update(label="SAME group name", placeholder="e.g. Jackson County")
+        if key.startswith("fips_"):
+            setting.update(placeholder="6 digits", invalid_message="Enter a six-digit SAME code, including any leading zero, or leave it blank.")
         if key in ("frequency", "tone_a", "tone_b"):
             setting["input_mode"] = "decimal"
         settings.append(setting)
