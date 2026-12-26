@@ -1,16 +1,25 @@
-# BCD325P2 Pi Programmer
+# BCD325P2 Linux Programmer
 
-An MIT-licensed browser and command-line programmer for the Uniden BCD325P2. Connect the scanner over USB to a Raspberry Pi or an Ubuntu computer. Open the app in a browser on that computer, or connect from another device over Tailscale.
+An MIT-licensed browser and command-line programmer for the Uniden BCD325P2. Connect the scanner over USB to a Linux computer. Open the app in a browser on that computer, or connect from another device over Tailscale.
 
 The browser can add conventional and P25 Standard systems, browse and edit saved scanner memory, update MotoTRBO DMR site frequencies, export a snapshot, and read or change selected scanner settings. The snapshot covers conventional channels and P25 Standard sites and talkgroups, and MotoTRBO DMR sites and frequencies, with summary metadata for other system types.
 
-## Install on Raspberry Pi OS or Ubuntu
+## Install on Linux
 
-Run these commands on the Linux computer that will connect to the scanner over USB.
+Raspberry Pi OS (Raspbian) and Ubuntu are the only distributions tested so far. The programmer has been used with a physical scanner on Raspberry Pi OS. The web app has started successfully on Ubuntu, where USB testing is still pending. This list will be updated as more distributions are tested.
+
+Install Git and the Python serial library on the computer connected to the scanner.
+
+| Distribution | Install command |
+| --- | --- |
+| Raspberry Pi OS and Ubuntu | `sudo apt update && sudo apt install git python3-serial` |
+| Debian and Linux Mint | `sudo apt update && sudo apt install git python3-serial` |
+| Fedora | `sudo dnf install git python3-pyserial` |
+| Arch Linux | `sudo pacman -S git python-pyserial` |
+
+Then clone the repository and enter the project directory.
 
 ```sh
-sudo apt update
-sudo apt install git python3-serial
 git clone https://github.com/Kc9lnd/bcd325p2-pi.git
 cd bcd325p2-pi
 ```
