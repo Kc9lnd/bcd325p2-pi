@@ -71,6 +71,7 @@ async function run(status, progress, action) {
 const liveEnabled = element("live-enabled");
 const liveStatus = element("live-status");
 const liveSignal = element("live-signal");
+const liveScreen = element("live-screen");
 const liveInterval = 200;
 const liveRetryDelay = 4000;
 let liveTimer;
@@ -104,6 +105,7 @@ function renderSignal(level) {
 }
 
 function renderDisplay(display) {
+  liveScreen.classList.toggle("scanner-lcd-lit", display.backlight_on === true);
   renderSignal(display.signal);
   const fingerprint = JSON.stringify(display);
   if (lastDisplay === fingerprint) return;
@@ -137,6 +139,7 @@ function renderDisplay(display) {
 }
 
 function showDisplayError(error) {
+  liveScreen.classList.remove("scanner-lcd-lit");
   renderSignal(null);
   const message = `Display unavailable. ${error}`;
   if (liveStatus.textContent !== message) showStatus(liveStatus, message, true);

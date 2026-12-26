@@ -41,6 +41,17 @@ class ScannerTests(unittest.TestCase):
         self.addCleanup(lambda: self.assertFalse(port.exchanges))
         return Scanner(port)
 
+    def test_display_backlight_tracks_dimmer_and_defaults_to_unlit(self):
+        status = "STS,0000,SCAN,,System,,Group,,Channel,,0,0,0,0,,,2"
+        for tail, lit in (("", False), (",RED,", False), (",RED,0", False),
+                          (",RED,1", True), (",RED,2", True), (",RED,3", True),
+                          (",RED,unknown", False)):
+            with self.subTest(tail=tail):
+                radio = self.radio([("STS", status + tail)])
+                display = radio.live_display()
+                self.assertEqual(display["signal"], 2)
+                self.assertIs(display["backlight_on"], lit)
+
     def test_resume_scan_preserves_a_rejected_write(self):
         radio = self.radio([
             ("PRG", "PRG,OK"), ("SIF,2", "SIF,NG"), ("EPG", "EPG,OK"),

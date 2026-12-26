@@ -171,9 +171,12 @@ class Scanner:
             for index, size in enumerate(form)
         ]
         signal = fields[rows_end + 6]
+        # Some STS replies omit the dimmer or return an empty slot.
+        dimmer = fields[rows_end + 8] if len(fields) > rows_end + 8 else ""
         return {
             "rows": rows,
             "signal": int(signal) if signal in ("0", "1", "2", "3", "4", "5") else None,
+            "backlight_on": dimmer in ("1", "2", "3"),
             "receiving": fields[rows_end:rows_end + 2] == ["1", "0"],
             "battery_low": fields[rows_end + 2] == "1",
         }

@@ -222,6 +222,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(result["rows"][2]["text"].strip(), "TG 100·")
         self.assertEqual(result["rows"][2]["style"], "_" * 16)
         self.assertEqual(result["signal"], 3)
+        self.assertTrue(result["backlight_on"])
         self.assertTrue(result["receiving"])
         self.assertTrue(result["battery_low"])
 
