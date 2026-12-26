@@ -1,8 +1,17 @@
 # BCD325P2 Linux Programmer
 
-An MIT-licensed browser and command-line programmer for the Uniden BCD325P2. Run the programmer on Linux and open it in a browser, locally or over Tailscale. The web app also runs on Windows 11. See the test status and installation steps below.
+An MIT-licensed browser and command-line programmer for the Uniden BCD325P2 and BCD996P2. Run the programmer on Linux and open it in a browser, locally or over Tailscale. The web app also runs on Windows 11. See the test status and installation steps below.
 
 The browser can add conventional and P25 Standard systems, browse and edit saved scanner memory, update MotoTRBO DMR site frequencies, export a snapshot, and read or change selected scanner settings. The snapshot covers conventional channels and P25 Standard sites and talkgroups, and MotoTRBO DMR sites and frequencies, with summary metadata for other system types.
+
+## Scanner models
+
+- **BCD325P2** has been tested on physical hardware.
+- **BCD996P2** has initial support based on Uniden’s command reference and simulated serial tests. Start with **Check scanner** and **Export channels**, then try adding a small conventional system or a P25 Standard system. BCD996P2 tests with a physical scanner are pending.
+
+Use the BCD996P2’s front USB port and AC power. If automatic detection cannot identify the port, run `python3 scanner.py ports`, then specify its device with `--port`. If you connect both models, select one with `--port` when starting the app.
+
+The first BCD996P2 version uses the shared receive bands when validating programmed frequencies. The additional 1240–1300 MHz band is outside the app’s current frequency validator. The 996P2 exposes its own backlight controls under **Scanner settings**.
 
 ## Compatibility
 
@@ -37,7 +46,7 @@ cd bcd325p2-pi
 
 If you downloaded the source ZIP, extract it and open a terminal in the extracted directory after installing the packages.
 
-Turn on the BCD325P2 and connect it with a USB data cable. Leave the scanner on its normal scanning or hold screen. If it is charging and the serial port is unavailable, turn it on and follow the on-screen prompt to stop charging.
+Turn on the scanner and connect it with a USB data cable. Leave the scanner on its normal scanning or hold screen. If it is charging and the serial port is unavailable, turn it on and follow the on-screen prompt to stop charging.
 
 ```sh
 python3 scanner.py ports
@@ -83,7 +92,7 @@ The web app has been tested in a Windows 11 VM. Direct USB communication with th
 
 ### Try the scanner over USB on Windows
 
-Turn on the BCD325P2 and connect it with a USB data cable. With a VM, plug the cable into the host computer and attach the scanner to the Windows guest using your VM software's USB passthrough.
+Turn on the scanner and connect it with a USB data cable. With a VM, plug the cable into the host computer and attach the scanner to the Windows guest using your VM software's USB passthrough.
 
 Stop the web app with Ctrl+C, then list the serial ports in PowerShell.
 
@@ -97,7 +106,7 @@ Use the COM port listed for the scanner in place of `COM3` and check the connect
 py scanner.py --port COM3 identify
 ```
 
-If the command reports the BCD325P2 model and firmware, start the app with that port and select **Check scanner** in the browser.
+If the command reports the scanner model and firmware, start the app with that port and select **Check scanner** in the browser.
 
 ```powershell
 py web.py --port COM3 --no-login
@@ -137,7 +146,7 @@ With `--no-login`, anyone who can reach the app can use the scanner controls wit
 
 ## First steps in the browser
 
-Keep the terminal running while using the programmer. Press Ctrl+C to stop the app. The app version appears next to BCD325P2, and **Check scanner** shows the radio firmware, detected USB port, and baud rate. The web app returns the radio to Scan after programming.
+Keep the terminal running while using the programmer. Press Ctrl+C to stop the app. The app version appears next to the detected model, and **Check scanner** shows the radio firmware, detected USB port, and baud rate. The web app returns the radio to Scan after programming.
 
 **Export channels** downloads a JSON snapshot. To add channels, open a CSV from Files, paste CSV text, or select **Load example CSV**. Enter a system name, select **Preview channels**, then review and confirm **Write new system to scanner**.
 

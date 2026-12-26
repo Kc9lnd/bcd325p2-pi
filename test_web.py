@@ -251,6 +251,32 @@ class WebTests(unittest.TestCase):
         self.assertTrue(result["receiving"])
         self.assertTrue(result["battery_low"])
 
+    def test_996p2_web_controls_and_settings_use_model_specific_commands(self):
+        scanner_id = [("MDL", "MDL,BCD996P2"), ("VER", "VER,Version 1.00.00")]
+        display = "STS,0000,SCAN,,System,,Group,,Channel,,1,0,0,0,0,0,4,BLUE,2"
+        port = SerialScript([
+            *scanner_id, ("STS", display),
+            *scanner_id, ("KEY,V,P", "KEY,OK"),
+            *scanner_id, ("KEY,F,P", "KEY,OK"),
+            *scanner_id, ("VOL,29", "VOL,OK"), ("VOL", "VOL,29"),
+            *scanner_id, ("PRG", "PRG,OK"), ("BKL,MIDL,BLUE", "BKL,OK"),
+            ("BKL", "BKL,MIDL,BLUE"), ("EPG", "EPG,OK"), ("KEY,S,P", "KEY,OK"),
+        ])
+        radio = Radio("/dev/ttyACM0", 115200)
+        with patch("web.connect") as connect:
+            connect.return_value.__enter__.return_value = Scanner(port)
+            result = radio.run("live-display")
+            self.assertEqual(result["connection"]["model"], "BCD996P2")
+            self.assertTrue(result["backlight_on"])
+            self.assertFalse(result["battery_low"])
+            self.assertEqual(radio.run("live-key", "light"), {"sent": "light"})
+            self.assertEqual(radio.run("live-key", "scroll-press"), {"sent": "scroll-press"})
+            self.assertEqual(radio.run("live-volume", {"level": 29}), {"volume": 29, "max_volume": 29})
+            settings = {"backlight_mode": "MIDL", "backlight_color": "BLUE"}
+            self.assertEqual(radio.run("settings-save", settings),
+                             {"saved": settings, "_scan_resumed": True})
+        self.assertFalse(port.exchanges)
+
     def test_expanded_keypad_sends_only_named_short_presses(self):
         keys = [
             ("menu", "M"), ("function", "F"), ("lockout", "L"), ("scroll-press", "^"),
@@ -331,7 +357,7 @@ class WebTests(unittest.TestCase):
     def test_live_adjustment_routes_validate_inputs(self):
         self.assertEqual(self.call("/api/site-quick-key", {"key": 100})[0], 400)
         self.assertEqual(self.call("/api/site-quick-key", {"key": 10, "enabled": 1})[0], 400)
-        self.assertEqual(self.call("/api/live-volume", {"level": 16})[0], 400)
+        self.assertEqual(self.call("/api/live-volume", {"level": 30})[0], 400)
         self.assertEqual(self.call("/api/live-volume", {"step": True})[0], 400)
         self.radio.run.assert_not_called()
         self.radio.run.return_value = {"key": 10, "enabled": True}
@@ -374,7 +400,9 @@ class WebTests(unittest.TestCase):
                 with patch.object(Path, "glob", return_value=[]):
                     with self.assertRaisesRegex(ScannerError, "No BCD325P2"):
                         find_scanner_port()
-                    ports.return_value = [match, device(directory / "ttyACM2", "BCD325P2")]
+                    ports.return_value = [device(directory / "ttyACM2", "BCD996P2 Serial Port")]
+                    self.assertEqual(find_scanner_port(), str(directory / "ttyACM2"))
+                    ports.return_value = [match, *ports.return_value]
                     with self.assertRaisesRegex(ScannerError, "More than one BCD325P2"):
                         find_scanner_port()
 
@@ -383,6 +411,7 @@ class WebTests(unittest.TestCase):
             with patch("web.connect") as connect:
                 scanner = connect.return_value.__enter__.return_value
                 scanner.identify.return_value = "Version 1.11.07"
+                scanner.model = "BCD325P2"
                 scanner.live_display.return_value = {"rows": []}
                 radio = Radio(None, 115200)
                 self.assertEqual(radio.run("identify")["port"], "/dev/ttyACM0")

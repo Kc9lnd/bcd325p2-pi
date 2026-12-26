@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Program a Uniden BCD325P2 over USB on Raspberry Pi OS."""
+"""Program a Uniden BCD325P2 or BCD996P2 over USB."""
 import argparse
 from contextlib import contextmanager
 import csv
@@ -12,6 +12,10 @@ import re
 import sys
 
 MODEL = "BCD325P2"
+MOBILE_MODEL = "BCD996P2"
+SUPPORTED_MODELS = (MODEL, MOBILE_MODEL)
+MODEL_LABEL = re.compile(r"(?<![A-Z0-9])BCD[ _-]*(?:325|996)[ _-]*P2(?![A-Z0-9])", re.I)
+MOBILE_KEYS = {"light": "V", "scroll-press": "F"}
 SERIAL_INSTALL = "Install Python serial support with: sudo apt install python3-serial"
 LIVE_KEYS = {
     "scan": "S",
@@ -109,6 +113,7 @@ def parse_csv(file):
 class Scanner:
     def __init__(self, port):
         self.port = port
+        self.model = MODEL
         self.synchronized = True
         self.scan_resumed = None
 
@@ -144,8 +149,10 @@ class Scanner:
             raise ScannerError(f"{command}: expected an acknowledgement")
 
     def identify(self):
-        if self.ask("MDL") != [MODEL]:
-            raise ScannerError(f"Connected scanner must report model {MODEL}")
+        model = self.ask("MDL")
+        if len(model) != 1 or model[0] not in SUPPORTED_MODELS:
+            raise ScannerError("Connected scanner must report model BCD325P2 or BCD996P2")
+        self.model = model[0]
         return self.ask("VER")[0]
 
     def live_display(self):
@@ -172,17 +179,19 @@ class Scanner:
         ]
         signal = fields[rows_end + 6]
         # Some STS replies omit the dimmer or return an empty slot.
+        color = fields[rows_end + 7] if len(fields) > rows_end + 7 else ""
         dimmer = fields[rows_end + 8] if len(fields) > rows_end + 8 else ""
         return {
             "rows": rows,
             "signal": int(signal) if signal in ("0", "1", "2", "3", "4", "5") else None,
-            "backlight_on": dimmer in ("1", "2", "3"),
+            "backlight_on": dimmer in ("1", "2", "3") and (self.model != MOBILE_MODEL or color != "OFF"),
             "receiving": fields[rows_end:rows_end + 2] == ["1", "0"],
-            "battery_low": fields[rows_end + 2] == "1",
+            "battery_low": self.model != MOBILE_MODEL and fields[rows_end + 2] == "1",
         }
 
     def press_live_key(self, action):
-        self.set("KEY", LIVE_KEYS[action], "P")
+        code = MOBILE_KEYS.get(action, LIVE_KEYS[action]) if self.model == MOBILE_MODEL else LIVE_KEYS[action]
+        self.set("KEY", code, "P")
 
     def read_site_quick_key_pages(self):
         pages = self.ask("QSL", minimum=10)[:10]
@@ -272,7 +281,7 @@ class Scanner:
         return systems
 
     def snapshot(self, firmware):
-        result = {"format_version": 2, "model": MODEL, "firmware": firmware,
+        result = {"format_version": 2, "model": self.model, "firmware": firmware,
                   "exported_utc": datetime.now(timezone.utc).isoformat(), "systems": []}
         for system_index, fields in self.systems():
             system = {"index": system_index, "type": fields[0], "name": fields[1],
@@ -353,21 +362,20 @@ def serial_ports():
 
 
 def find_scanner_port():
-    model_label = re.compile(r"(?<![A-Z0-9])BCD[ _-]*325[ _-]*P2(?![A-Z0-9])", re.I)
     devices = {}
     for port in serial_ports():
         labels = (port.product, port.description, port.interface, port.hwid)
-        if any(model_label.search(label) for label in labels if label):
+        if any(MODEL_LABEL.search(label) for label in labels if label):
             devices[os.path.realpath(port.device)] = port.device
     # Prefer the persistent USB name when available, avoiding duplicate aliases.
     for path in sorted(Path("/dev/serial/by-id").glob("usb-*")):
-        if path.is_symlink() and path.exists() and model_label.search(path.name):
+        if path.is_symlink() and path.exists() and MODEL_LABEL.search(path.name):
             devices[os.path.realpath(path)] = str(path)
     if not devices:
-        raise ScannerError(f"No {MODEL} USB port found. Connect and turn on the scanner, "
+        raise ScannerError("No BCD325P2 or BCD996P2 USB port found. Connect and turn on the scanner, "
                            "or use --port to select its device explicitly.")
     if len(devices) > 1:
-        raise ScannerError(f"More than one {MODEL} USB port found. Use --port to select one: "
+        raise ScannerError("More than one BCD325P2 or BCD996P2 USB port found. Use --port to select one: "
                            + ", ".join(sorted(devices.values())))
     return next(iter(devices.values()))
 
@@ -424,7 +432,7 @@ def main(argv=None):
         with connect(args.port or find_scanner_port(), args.baud) as scanner:
             firmware = scanner.identify()
             if args.command == "identify":
-                print(f"{MODEL} — {firmware}")
+                print(f"{scanner.model} — {firmware}")
             elif args.command == "export":
                 with scanner.programming():
                     snapshot = scanner.snapshot(firmware)

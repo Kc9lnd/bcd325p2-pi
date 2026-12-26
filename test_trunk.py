@@ -103,6 +103,7 @@ class TrunkTests(unittest.TestCase):
 
     def test_settings_write_only_requested_fields(self):
         radio = Mock(spec=Scanner)
+        radio.model = "BCD325P2"
         radio.ask.side_effect = [["10"], ["0", "0", "1"]]
         changes = validate_settings({"volume": 10, "key_beep": 0})
         self.assertEqual(write_settings(radio, changes), changes)

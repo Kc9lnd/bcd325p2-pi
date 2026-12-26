@@ -2,7 +2,7 @@
 
 import re
 
-from scanner import Rejected, ScannerError
+from scanner import MOBILE_MODEL, Rejected, ScannerError
 from trunk import fields
 
 
@@ -34,6 +34,7 @@ VALUES = {
 LABELS = {
     "volume": "Volume", "squelch": "Squelch", "contrast": "LCD contrast",
     "backlight_event": "Backlight trigger", "backlight_level": "Backlight brightness",
+    "backlight_mode": "Backlight mode", "backlight_color": "Backlight color",
     "key_beep": "Key beep", "key_lock": "Key lock", "key_safe": "Key safe",
     "priority_mode": "Priority scan", "priority_max_channels": "Priority channel limit",
     "priority_interval": "Priority interval (seconds)", "display_mode": "Display mode",
@@ -44,6 +45,10 @@ CHOICE_LABELS = {
     "backlight_event": {"IF": "Continuous", "10": "10 seconds", "30": "30 seconds",
                         "KY": "Keypress", "SQ": "Squelch"},
     "backlight_level": {1: "Low", 2: "Medium", 3: "High"},
+    "backlight_mode": {"OFF": "Off", "LOW": "Low", "MIDL": "Medium", "HIGH": "High",
+                       "+POL": "Positive polarity", "-POL": "Negative polarity"},
+    "backlight_color": {color: color.title() for color in
+                        ("BLUE", "RED", "MAGENTA", "GREEN", "CYAN", "YELLOW", "WHITE")},
     "key_beep": {0: "Auto", 99: "Off"}, "priority_mode": {0: "Off", 1: "On", 2: "Plus"},
     "control_channel_logging": {0: "Off", 1: "On", 2: "Extended"},
 }
@@ -51,8 +56,29 @@ for key in ("key_lock", "key_safe", "global_attenuation", "p25_low_pass", "displ
     CHOICE_LABELS[key] = {0: "Off", 1: "On"}
 
 
-def validate_settings(values):
-    fields(values, "Settings", (), (*VALUES, *OPENING_LINES))
+MOBILE_COMMANDS = {**COMMANDS, "BKL": ("backlight_mode", "backlight_color"),
+                   "KBP": ("key_beep", None, "key_safe")}
+del MOBILE_COMMANDS["BLT"]
+MOBILE_VALUES = {**VALUES, "volume": range(30), "squelch": range(20),
+                 "backlight_mode": tuple(CHOICE_LABELS["backlight_mode"]),
+                 "backlight_color": tuple(CHOICE_LABELS["backlight_color"])}
+
+
+def settings_commands(model):
+    return MOBILE_COMMANDS if model == MOBILE_MODEL else COMMANDS
+
+
+def setting_values(model):
+    return MOBILE_VALUES if model == MOBILE_MODEL else VALUES
+
+
+def validate_settings(values, model=None):
+    # Without a connected model, validate against all choices the API can accept.
+    choices_by_field = MOBILE_VALUES if model is None else setting_values(model)
+    allowed = (*choices_by_field, *OPENING_LINES) if model is None else tuple(
+        key for slots in settings_commands(model).values() for key in slots if key
+    )
+    fields(values, "Settings", (), allowed)
     if not values:
         raise ValueError("Change at least one setting")
     for key, value in values.items():
@@ -60,7 +86,7 @@ def validate_settings(values):
             if not isinstance(value, str) or OPENING_TEXT.fullmatch(value) is None:
                 raise ValueError("Opening message lines allow up to 16 printable ASCII characters without commas")
             continue
-        choices = VALUES[key]
+        choices = choices_by_field[key]
         if type(value) is not type(choices[0]) or value not in choices:
             raise ValueError(f"Invalid value for {LABELS[key]}")
     return values
@@ -69,6 +95,7 @@ def validate_settings(values):
 def get_command(radio, command, slots):
     result = radio.ask(command, minimum=max(index for index, key in enumerate(slots) if key) + 1)
     data = {}
+    choices = setting_values(radio.model)
     for key, value in zip(slots, result):
         if not key:
             continue
@@ -78,36 +105,38 @@ def get_command(radio, command, slots):
                 data[key] = raw
             continue
         raw = value.strip()
-        if isinstance(VALUES[key][0], int):
+        if isinstance(choices[key][0], int):
             try:
                 raw = int(raw)
             except ValueError:
                 continue
-        if raw in VALUES[key]:
+        if raw in choices[key]:
             data[key] = raw
     return data
 
 
 def read_settings(radio):
     values = {}
-    for command, slots in COMMANDS.items():
+    for command, slots in settings_commands(radio.model).items():
         try:
             values.update(get_command(radio, command, slots))
         except Rejected:
             if command != "OMS":
                 raise
+    choices = setting_values(radio.model)
     settings = [{"key": key, "label": LABELS[key], "value": value,
                  "choices": [{"value": item, "label": CHOICE_LABELS.get(key, {}).get(item, str(item))}
-                             for item in VALUES[key]]}
-                for key, value in values.items() if key in VALUES]
+                             for item in choices[key]]}
+                for key, value in values.items() if key in choices]
     settings.extend({"key": key, "label": f"Power-on message line {number}", "value": values[key],
                      "max_length": 16} for number, key in enumerate(OPENING_LINES, 1) if key in values)
     return settings
 
 
 def write_settings(radio, changes):
+    validate_settings(changes, radio.model)
     applied = {}
-    for command, slots in COMMANDS.items():
+    for command, slots in settings_commands(radio.model).items():
         requested = {key: changes[key] for key in slots if key in changes}
         if not requested:
             continue
@@ -125,18 +154,17 @@ def write_settings(radio, changes):
     return applied
 
 def adjust_volume(radio, level=None, step=None):
-    def read_volume():
-        current = get_command(radio, "VOL", COMMANDS["VOL"])
-        if "volume" not in current:
-            raise ScannerError("VOL: scanner did not report a valid volume level")
-        return current["volume"]
-
-    if step is not None:
-        current = read_volume()
-        limits = VALUES["volume"]
-        level = min(limits[-1], max(limits[0], current + step))
-        if level == current:
-            return {"volume": current}
+    limits = setting_values(radio.model)["volume"]
     if level is None:
-        return {"volume": read_volume()}
-    return write_settings(radio, {"volume": level})
+        current = get_command(radio, "VOL", COMMANDS["VOL"]).get("volume")
+        if current is None:
+            raise ScannerError("VOL: scanner did not report a valid volume level")
+        level = current
+        if step is not None:
+            level = min(limits[-1], max(limits[0], current + step))
+        result = write_settings(radio, {"volume": level}) if current != level else {"volume": current}
+    else:
+        result = write_settings(radio, {"volume": level})
+    if radio.model == MOBILE_MODEL:
+        result["max_volume"] = limits[-1]
+    return result

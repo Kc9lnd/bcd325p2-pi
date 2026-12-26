@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve the BCD325P2 programmer on the Pi's loopback or Tailscale IPv4 address."""
+"""Serve the Uniden programmer on the host's loopback or Tailscale IPv4 address."""
 import argparse
 import base64
 import csv
@@ -65,7 +65,7 @@ class Radio:
             with connect(device, self.baud) as scanner:
                 firmware = scanner.identify()
                 if action in ("identify", "live-display"):
-                    info = {"model": MODEL, "firmware": firmware, "port": device, "baud": self.baud}
+                    info = {"model": scanner.model, "firmware": firmware, "port": device, "baud": self.baud}
                     if action == "identify":
                         return info
                     try:
@@ -192,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
             supplied = self.headers.get("Authorization", "").encode("utf-8")
             if not secrets.compare_digest(self.server.authorization, supplied):
                 self.respond_json(401, {"error": "Sign in using the credentials shown on the Pi."},
-                                  **{"WWW-Authenticate": 'Basic realm="BCD325P2 Pi"'})
+                                  **{"WWW-Authenticate": 'Basic realm="Uniden Scanner Programmer"'})
                 return False
         if self.command == "POST" and self.headers.get("Origin") != f"http://{host}":
             self.respond_json(403, {"error": "Open the app directly to send scanner commands."})
@@ -287,7 +287,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/export":
             snapshot = radio.run("export")
             date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
-            return snapshot, {"Content-Disposition": f'attachment; filename="bcd325p2-{date}.json"'}
+            model = snapshot.get("model", MODEL).lower()
+            return snapshot, {"Content-Disposition": f'attachment; filename="{model}-{date}.json"'}
 
         if self.path == "/api/rr-parse":
             parsers = {"sites": parse_sites, "talkgroups": parse_talkgroups}
@@ -428,7 +429,7 @@ def open_browser(url):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", help="Pi USB serial device (default: auto-detect)")
+    parser.add_argument("--port", help="Scanner USB serial device (default: auto-detect)")
     parser.add_argument("--baud", type=int, choices=BAUD_RATES, default=115200)
     parser.add_argument("--bind", default="127.0.0.1", type=ipaddress.IPv4Address,
                         help="127.0.0.1 or the Pi's Tailscale IPv4 address")

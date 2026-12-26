@@ -78,6 +78,9 @@ let liveTimer;
 let lastDisplay = "";
 
 function showConnection(scanner) {
+  const label = `Uniden ${scanner.model}`;
+  const model = element("scanner-model");
+  if (model.textContent !== label) model.textContent = label;
   const status = element("connection-status");
   const message = `${scanner.model} connected · ${scanner.firmware}`;
   if (status.textContent !== message || status.dataset.tone === "error") {
@@ -200,9 +203,10 @@ function updateVolume(change = {}) {
     try {
       const result = await (await request("live-volume", change)).json();
       confirmedVolume = result.volume;
+      volumeControl.max = result.max_volume ?? 15;
       volumeControl.value = confirmedVolume;
       volumeControl.disabled = false;
-      showStatus(status, `Volume ${confirmedVolume} / 15`);
+      showStatus(status, `Volume ${confirmedVolume} / ${volumeControl.max}`);
     } catch (error) {
       if (confirmedVolume !== undefined) volumeControl.value = confirmedVolume;
       throw error;

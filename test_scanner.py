@@ -101,6 +101,28 @@ class ScannerTests(unittest.TestCase):
             result = radio.import_system("Pi Test", {"Weather": [Channel("Weather", "01625500", "FM", "analog")]})
         self.assertEqual(result, "1")
 
+    def test_996p2_import_and_export_identify_the_attached_model(self):
+        radio = self.radio([
+            ("MDL", "MDL,BCD996P2"), ("VER", "VER,Version 1.00.00"),
+            ("PRG", "PRG,OK"), ("SCT", "SCT,0"), ("CSY,CNV,0", "CSY,1"),
+            (STAGED, "SIN,OK"), ("AGC,1", "AGC,2"), ("GIN,2,Weather,.,0,,,,0", "GIN,OK"),
+            ("ACC,2", "ACC,3"), ("CIN,3,Weather,01625500,FM,,0,0,0,0,0,0,,1,,,,,", "CIN,OK"),
+            ("CIN,3", CHANNEL), (ENABLED, "SIN,OK"),
+            ("SCT", "SCT,1"), ("SIH", "SIH,1"), ("SIT", "SIT,1"),
+            ("SIN,1", SYSTEM), ("GIN,2", GROUP.replace(",3,4,1", ",3,3,1")), ("CIN,3", CHANNEL),
+            ("EPG", "EPG,OK"), ("KEY,S,P", "KEY,OK"),
+        ])
+        firmware = radio.identify()
+        with radio.programming(resume_scan=True):
+            self.assertEqual(radio.import_system("Pi Test",
+                             {"Weather": [Channel("Weather", "01625500", "FM", "analog")]}), "1")
+            self.assertEqual(radio.snapshot(firmware)["model"], "BCD996P2")
+
+    def test_unsupported_model_rejected_before_any_programming(self):
+        radio = self.radio([("MDL", "MDL,BCD436HP")])
+        with self.assertRaisesRegex(ScannerError, "BCD325P2 or BCD996P2"):
+            radio.identify()
+
     def test_rejected_import_leaves_program_mode_without_enabling_system(self):
         radio = self.radio([
             ("PRG", "PRG,OK"), ("SCT", "SCT,0"), ("CSY,CNV,0", "CSY,1"),
