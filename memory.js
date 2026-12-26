@@ -167,7 +167,7 @@ function memShowKeyUsage(slot) {
   memKeyUsagePanel.hidden = false;
   element("mem-key-usage-list").hidden = true;
   element("mem-key-usage-list").open = false;
-  showStatus(memKeyUsageStatus, "");
+  memReadKeyUsage();
 }
 
 function memUpdateKeyOptions() {
@@ -191,7 +191,7 @@ function memUpdateKeyOptions() {
       if (option.value === "none") continue;
       const owners = byKey.get(option.value) ?? [];
       const others = owners.filter(owner => site === undefined || owner.site !== site);
-      const label = others.length ? `Used by ${others.length}`
+      const label = others.length ? `In use (${others.length})`
         : owners.length ? "This site" : memKeyUsage.complete ? "Free" : "Unknown";
       option.textContent = `${option.value} · ${label}`;
     }
@@ -204,7 +204,7 @@ function memUpdateKeyOptions() {
   }
 }
 
-element("mem-read-key-usage").addEventListener("click", () => {
+function memReadKeyUsage() {
   run(memKeyUsageStatus, "Reading quick key assignments from the scanner…", async () => {
     memKeyUsage = await (await request("quick-key-usage")).json();
     const saved = new Map();
@@ -212,7 +212,8 @@ element("mem-read-key-usage").addEventListener("click", () => {
       if (!saved.has(owner.key)) saved.set(owner.key, []);
       saved.get(owner.key).push(owner);
     }
-    const list = Array.from(saved).sort(([a], [b]) => Number(a) - Number(b)).map(([key, owners]) => {
+    const sorted = Array.from(saved).sort(([a], [b]) => Number(a) - Number(b));
+    const list = sorted.map(([key, owners]) => {
       const item = document.createElement("li");
       const names = owners.map(owner => owner.site === null
         ? `${owner.system_name} (system ${owner.system})`
@@ -223,12 +224,17 @@ element("mem-read-key-usage").addEventListener("click", () => {
     element("mem-key-assignments").replaceChildren(...list);
     element("mem-key-usage-list").hidden = !list.length;
     memUpdateKeyOptions();
-    const draftNote = memBulkKeys.hidden ? "" : " Key choices also reflect edits in this form.";
-    showStatus(memKeyUsageStatus, memKeyUsage.complete
-      ? `${saved.size} quick keys are assigned in scanner memory.${draftNote}`
-      : `Some assignments could not be read. Unverified keys are marked Unknown.${draftNote}`);
+    const used = sorted.map(([key]) => key).join(", ");
+    const summary = used ? `Assigned on the scanner: ${used}.`
+      : memKeyUsage.complete ? "No quick keys are assigned." : "No assigned keys could be verified.";
+    const availability = memKeyUsage.complete ? " Choose a key marked Free to avoid overlap."
+      : " Some assignments could not be read. Unverified keys are marked Unknown.";
+    const draftNote = memBulkKeys.hidden ? "" : " The dropdowns also reflect edits in this form.";
+    showStatus(memKeyUsageStatus, summary + availability + draftNote);
   });
-});
+}
+
+element("mem-read-key-usage").addEventListener("click", memReadKeyUsage);
 
 memBulkKeyButton.addEventListener("click", () => {
   if (operationActive) return;

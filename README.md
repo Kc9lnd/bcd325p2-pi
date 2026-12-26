@@ -174,7 +174,7 @@ sudo systemctl start mbnet-bcd325p2.service
 
 Under **Manage scanner memory**, select a saved system to edit the options its radio type exposes.
 
-Use **Check used quick keys** in **Edit site settings** or **Edit site quick keys** to mark available keys and see their saved assignments across systems. You can still assign the same key to multiple sites when you want them to toggle together.
+When you open **Edit site settings** or **Edit site quick keys**, the editor automatically lists the quick keys already assigned across systems. Choose a key marked **Free** to avoid overlap. Use **See saved assignments by key** to see which systems and sites use each key. You can still assign the same key to multiple sites when you want them to toggle together.
 
 | System type | Browser editing |
 | --- | --- |

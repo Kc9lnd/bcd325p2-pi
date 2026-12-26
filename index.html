@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.9.7</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.9.8</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -201,8 +201,9 @@
       </form>
 
       <div id="mem-key-usage" hidden>
-        <button type="button" id="mem-read-key-usage">Check used quick keys</button>
+        <h4>Quick keys in use</h4>
         <p id="mem-key-usage-status" class="feedback" role="status"></p>
+        <button type="button" id="mem-read-key-usage">Refresh assignments</button>
         <details id="mem-key-usage-list" hidden>
           <summary>See saved assignments by key</summary>
           <ul id="mem-key-assignments"></ul>
