@@ -187,6 +187,13 @@ When you open **Edit site settings** or **Edit site quick keys**, the editor aut
 
 The site editor shows settings reported by the scanner for that site. The trunking protocol is chosen at system creation. NXDN editing, full restore, and DMR talkgroup editing remain outside this release.
 
+## Fire Tone-Out and weather alerts
+
+- **Fire Tone-Out** opens any of the ten slots. Read the slot, then set the receive frequency, tones in Hz, delay, and alert options. Use the radio's **Tone-Out Standby** menu after saving to monitor that slot.
+- **Weather alerts** edits weather alert priority, delay, attenuation, and analog gain control. Choose a numbered SAME group to edit its name and up to eight six-digit location codes. Keep leading zeros and clear a field to remove a code. Use the scanner's **Weather Alert** menu to select the saved group.
+
+The app verifies changed values by reading them back after each save. The scanner returns to normal scanning after programming.
+
 ## Update an existing checkout
 
 ```sh

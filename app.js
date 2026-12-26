@@ -53,7 +53,7 @@ async function request(action, data = {}) {
 async function run(status, progress, action) {
   if (operationActive) return;
   operationActive = true;
-  const controls = Array.from(document.querySelectorAll('button:not(:disabled), input[type="file"]:not(:disabled), #live-volume:not(:disabled), #quick-key-number:not(:disabled), #dmr-picker select:not(:disabled), #mem-picker select:not(:disabled), #mem-table-wrap input:not(:disabled), #mem-site-keys input:not(:disabled), #mem-site-keys select:not(:disabled)'));
+  const controls = Array.from(document.querySelectorAll('button:not(:disabled), input[type="file"]:not(:disabled), #live-volume:not(:disabled), #quick-key-number:not(:disabled), #dmr-picker select:not(:disabled), #mem-picker select:not(:disabled), #mem-table-wrap input:not(:disabled), #mem-site-keys input:not(:disabled), #mem-site-keys select:not(:disabled), #tone-out-slot:not(:disabled), #weather-slot:not(:disabled), #tone-out-fields :is(input, select):not(:disabled), #weather-fields :is(input, select):not(:disabled)'));
   for (const control of controls) control.disabled = true;
   showStatus(status, progress);
   try {
@@ -424,65 +424,93 @@ element("p25-program").addEventListener("click", () => {
   });
 });
 
-const settingsForm = element("settings-form");
-const settingsStatus = element("settings-status");
-let settings = [];
+function bindSettingsEditor(prefix, endpoint, selector = null, getTarget = () => ({})) {
+  const settingsForm = element(`${prefix}-form`);
+  const settingsStatus = element(`${prefix}-status`);
+  let settings = [];
+  let loadedTarget = null;
 
-element("read-settings").addEventListener("click", () => {
-  settingsForm.hidden = true;
-  run(settingsStatus, "Reading current scanner settings…", async () => {
-    settings = (await (await request("settings")).json()).settings;
-    const grid = document.createDocumentFragment();
-    for (const setting of settings) {
-      const field = document.createElement("div");
-      const select = document.createElement(setting.choices ? "select" : "input");
-      select.id = `setting-${setting.key}`;
-      const label = document.createElement("label");
-      label.htmlFor = select.id;
-      label.textContent = setting.label;
-      if (setting.choices) {
-        for (const choice of setting.choices) select.append(new Option(choice.label, choice.value));
-      } else {
-        select.type = "text";
-        select.maxLength = setting.max_length;
-        select.placeholder = "Blank restores the default";
-        select.setAttribute("autocomplete", "off");
-      }
-      select.value = setting.value;
-      field.append(label, select);
-      grid.append(field);
-    }
-    element("settings-fields").replaceChildren(grid);
-    settingsForm.hidden = false;
-    showStatus(settingsStatus, "Settings loaded.");
+  selector?.addEventListener("change", () => {
+    loadedTarget = null;
+    settingsForm.hidden = true;
+    showStatus(settingsStatus, "");
   });
-});
 
-settingsForm.addEventListener("submit", event => {
-  event.preventDefault();
-  const changes = {};
-  for (const setting of settings) {
-    const selected = element(`setting-${setting.key}`).value;
-    const value = setting.choices ? setting.choices.find(choice => String(choice.value) === selected).value : selected.replace(/ +$/, "");
-    if (value !== setting.value) changes[setting.key] = value;
-  }
-  const count = Object.keys(changes).length;
-  if (!count) {
-    showStatus(settingsStatus, "No settings have changed.");
-    return;
-  }
-  if (!window.confirm(`Save ${count} changed setting(s) to the scanner?`)) return;
-  run(settingsStatus, "Saving and verifying scanner settings…", async () => {
-    const { saved } = await (await request("settings-save", { changes })).json();
-    for (const setting of settings) {
-      if (Object.hasOwn(saved, setting.key)) {
-        setting.value = saved[setting.key];
-        element(`setting-${setting.key}`).value = setting.value;
+  element(`read-${prefix}`).addEventListener("click", () => {
+    if (operationActive) return;
+    settingsForm.hidden = true;
+    const target = getTarget();
+    const selected = selector?.value;
+    run(settingsStatus, "Reading current scanner settings…", async () => {
+      settings = (await (await request(endpoint, target)).json()).settings;
+      if (selector?.value !== selected) {
+        showStatus(settingsStatus, "Read the new selection to edit it.");
+        return;
       }
-    }
-    showStatus(settingsStatus, "Settings saved.");
+      loadedTarget = target;
+      const grid = document.createDocumentFragment();
+      for (const setting of settings) {
+        const field = document.createElement("div");
+        const select = document.createElement(setting.choices ? "select" : "input");
+        select.id = `${prefix}-field-${setting.key}`;
+        const label = document.createElement("label");
+        label.htmlFor = select.id;
+        label.textContent = setting.label;
+        if (setting.choices) {
+          for (const choice of setting.choices) select.append(new Option(choice.label, choice.value));
+        } else {
+          select.type = "text";
+          select.maxLength = setting.max_length;
+          if (!selector) select.placeholder = "Blank restores the default";
+          if (setting.pattern) select.pattern = setting.pattern;
+          if (setting.input_mode) select.inputMode = setting.input_mode;
+          select.setAttribute("autocomplete", "off");
+        }
+        select.value = setting.value;
+        field.append(label, select);
+        grid.append(field);
+      }
+      element(`${prefix}-fields`).replaceChildren(grid);
+      settingsForm.hidden = false;
+      showStatus(settingsStatus, "Settings loaded.");
+    });
   });
-});
+
+  settingsForm.addEventListener("submit", event => {
+    event.preventDefault();
+    if (operationActive || !loadedTarget) return;
+    const changes = {};
+    for (const setting of settings) {
+      const selected = element(`${prefix}-field-${setting.key}`).value;
+      const value = setting.choices ? setting.choices.find(choice => String(choice.value) === selected).value : selected.replace(/ +$/, "");
+      if (value !== setting.value) changes[setting.key] = value;
+    }
+    const count = Object.keys(changes).length;
+    if (!count) {
+      showStatus(settingsStatus, "No settings have changed.");
+      return;
+    }
+    if (!window.confirm(`Save ${count} changed setting(s) to the scanner?`)) return;
+    run(settingsStatus, "Saving and verifying scanner settings…", async () => {
+      const { saved } = await (await request(`${endpoint}-save`, { ...loadedTarget, changes })).json();
+      for (const setting of settings) {
+        if (Object.hasOwn(saved, setting.key)) {
+          setting.value = saved[setting.key];
+          element(`${prefix}-field-${setting.key}`).value = setting.value;
+        }
+      }
+      showStatus(settingsStatus, "Settings saved and verified.");
+    });
+  });
+}
+
+bindSettingsEditor("settings", "settings");
+const toneOutSlot = element("tone-out-slot");
+bindSettingsEditor("tone-out", "alert-settings", toneOutSlot,
+  () => ({profile: "tone-out", slot: Number(toneOutSlot.value)}));
+const weatherSlot = element("weather-slot");
+bindSettingsEditor("weather", "alert-settings", weatherSlot,
+  () => weatherSlot.value ? {profile: "same", slot: Number(weatherSlot.value)} : {profile: "weather"});
 
 function siteOptionFields() {
   const fields = document.createElement("div");

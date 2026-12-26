@@ -48,6 +48,21 @@ class WebTests(unittest.TestCase):
         response = connection.getresponse()
         return response.status, dict(response.getheaders()), response.read()
 
+    def test_alert_settings_routes_validate_scope_and_values_before_using_usb(self):
+        self.radio.run.return_value = {"saved": {"fips_1": "029095"}}
+        path = "/api/alert-settings-save"
+        request = {"profile": "same", "slot": 5, "changes": {"fips_1": "029095"}}
+        status, _, _ = self.call(path, request)
+        self.assertEqual(status, 200)
+        self.radio.run.assert_called_once()
+        action, (command, args, _), changes = self.radio.run.call_args.args
+        self.assertEqual((action, command, args, changes),
+                         ("alert-settings-save", "SGP", (5,), {"fips_1": "029095"}))
+        self.radio.run.reset_mock()
+        self.assertEqual(self.call(path, {**request, "slot": 6})[0], 400)
+        self.assertEqual(self.call(path, {**request, "changes": {"fips_1": "29095"}})[0], 400)
+        self.radio.run.assert_not_called()
+
     def test_ui_requires_password(self):
         status, headers, _ = self.call("/", authorized=False)
         self.assertEqual(status, 401)

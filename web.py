@@ -15,6 +15,7 @@ import threading
 
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
 from memory import apply_operation, prepare_operation, read_band_plan, read_memory, read_quick_key_usage, selector, validate_operation
+from alert_settings import alert_target, read_alert_settings, validate_alert_changes, write_alert_settings
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
 from trunk import program_p25, validate_p25
 from rr_import import apply_import, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
@@ -36,6 +37,7 @@ ASSETS = {
 USERNAME = "scanner"
 API_PATHS = {"/api/live-volume", "/api/site-quick-key", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
              "/api/p25-preview", "/api/p25-program", "/api/settings", "/api/settings-save",
+             "/api/alert-settings", "/api/alert-settings-save",
              "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
              "/api/dmr-preview", "/api/dmr-save",
              "/api/memory", "/api/quick-key-usage", "/api/site-band-plan", "/api/memory-preview", "/api/memory-save",
@@ -115,6 +117,10 @@ class Radio:
             return get_plan(scanner, system)
         if action == "dmr-save":
             return apply_update(scanner, system, groups)
+        if action == "alert-settings":
+            return {"settings": read_alert_settings(scanner, system)}
+        if action == "alert-settings-save":
+            return {"saved": write_alert_settings(scanner, system, groups)}
         if action == "settings":
             return {"settings": read_settings(scanner)}
         if action == "settings-save":
@@ -237,7 +243,7 @@ class Handler(BaseHTTPRequestHandler):
                 message += " Some entries may have been saved. Read the scanner again before retrying."
             if self.path == "/api/dmr-save":
                 message += " Read the site again before retrying. Some changes may have been saved."
-            if self.path == "/api/settings-save":
+            if self.path in {"/api/settings-save", "/api/alert-settings-save"}:
                 message += " Some settings may have been saved. Read them again before retrying."
             self.respond_json(503, {"error": message})
         else:
@@ -320,6 +326,11 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data.get("plan"), dict):
                 raise ValueError("Preview the changes before writing them")
             return radio.run("dmr-save", update, data["plan"]), {}
+        if self.path in {"/api/alert-settings", "/api/alert-settings-save"}:
+            target = alert_target(data.get("profile"), data.get("slot"))
+            if self.path == "/api/alert-settings":
+                return radio.run("alert-settings", target), {}
+            return radio.run("alert-settings-save", target, validate_alert_changes(target, data.get("changes"))), {}
         if self.path == "/api/settings":
             return radio.run("settings"), {}
         if self.path == "/api/settings-save":
