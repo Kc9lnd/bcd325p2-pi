@@ -1,12 +1,12 @@
 # BCD325P2 Pi Programmer
 
-An MIT-licensed browser and command-line programmer for the Uniden BCD325P2. The scanner connects over USB to a Raspberry Pi running Raspberry Pi OS. Use Safari on your iPad over Tailscale or open the app directly on the Pi.
+An MIT-licensed browser and command-line programmer for the Uniden BCD325P2. Connect the scanner over USB to a Raspberry Pi or an Ubuntu computer. Open the app in a browser on that computer, or connect from another device over Tailscale.
 
 The browser can add conventional and P25 Standard systems, browse and edit saved scanner memory, update MotoTRBO DMR site frequencies, export a snapshot, and read or change selected scanner settings. The snapshot covers conventional channels and P25 Standard sites and talkgroups, and MotoTRBO DMR sites and frequencies, with summary metadata for other system types.
 
-## Set up on the Pi 4
+## Install on Raspberry Pi OS or Ubuntu
 
-Install the serial dependency and clone the source on your Pi.
+Run these commands on the Linux computer that will connect to the scanner over USB.
 
 ```sh
 sudo apt update
@@ -15,7 +15,7 @@ git clone https://github.com/Kc9lnd/bcd325p2-pi.git
 cd bcd325p2-pi
 ```
 
-If you already copied the web ZIP to your Pi, unzip it and run the commands below from its extracted folder.
+If you downloaded the source ZIP, extract it and open a terminal in the extracted directory after installing the packages.
 
 Turn on the BCD325P2 and connect it with a USB data cable. Leave the scanner on its normal scanning or hold screen. If it is charging and the serial port is unavailable, turn it on and follow the on-screen prompt to stop charging.
 
@@ -24,21 +24,44 @@ python3 scanner.py ports
 python3 scanner.py identify
 ```
 
-Automatic detection looks for the BCD325P2 USB device. To choose a device manually, add `--port /dev/ttyACM0` before the scanner subcommand and substitute the device shown by `ports`. The connection test reads the model and firmware. If the port reports permission denied, check its owner and group with `ls -l /dev/ttyACM0`. If the group is `dialout`, run `sudo usermod -aG dialout "$USER"` and start a new login session. If the scanner does not reply, check the USB data cable, close any program using the port, and try the applicable `--baud` before the subcommand. The default is 115200.
+USB detection is automatic. If you need to choose the port, replace `/dev/ttyACM0` with the device printed by `ports`. For the CLI, put `--port` before the subcommand, as in `python3 scanner.py --port /dev/ttyACM0 identify`. For the web app, use `python3 web.py --port /dev/ttyACM0` and add the access options below.
 
-## Open the web app from your iPad
+If the port reports permission denied and `ls -l /dev/ttyACM0` shows that its group is `dialout`, run `sudo usermod -aG dialout "$USER"`, then log out and back in. If the scanner does not reply, check the USB data cable and close any other program using the port. The default serial speed is 115200 baud.
 
-Start the programmer from its project directory on the Pi. It finds the BCD325P2 USB port automatically and shows the detected device, serial speed, model, and firmware on the page. Use the Pi’s Tailscale IPv4 address for iPad access.
+## Run locally (no Tailscale)
+
+From the project directory, start the app on the computer connected to the scanner.
 
 ```sh
-python3 web.py --bind "$(tailscale ip -4)" --no-login
+python3 web.py --no-login
 ```
 
-Keep that terminal running. The app version appears next to BCD325P2 in the page header, and the radio firmware version appears after **Check scanner**. On your iPad, connect to Tailscale and open the exact HTTP address printed by the Pi in Safari. With `--no-login`, devices that can reach the app over your tailnet can issue scanner commands. Use a private tailnet and keep the app off the public internet. Omit `--no-login` to use the generated username (`scanner`) and password printed on startup.
+On that same computer, open [http://127.0.0.1:8765](http://127.0.0.1:8765) and choose **Check scanner**. The default address is loopback, so this command serves the app only on that computer.
 
-Select **Check scanner** first. **Export channels** downloads a JSON snapshot. To add channels, open a CSV from Files, paste CSV text, or select **Load example CSV**. Enter a new system name and select **Preview channels**. Review the rows, then choose **Write new system to scanner** and confirm.
+## Connect from another device over Tailscale
 
-For local access on the Pi, run `python3 web.py` and open `http://127.0.0.1:8765`. To choose the USB device manually, add `--port /dev/ttyACM0` with the appropriate device path. Use Ctrl+C in the terminal to stop the web app. The web app returns the radio to Scan after leaving programming mode.
+Use this option to open the programmer from an iPad, phone, or another computer. Set up Tailscale on both devices and connect them to the same tailnet. [Install Tailscale on Linux](https://tailscale.com/docs/install/linux).
+
+On the Linux computer that has the scanner plugged in, run the following if Tailscale still needs to connect. Follow the sign-in link if prompted.
+
+```sh
+sudo tailscale up
+tailscale ip -4
+```
+
+Stop the local instance with Ctrl+C if it is running. Then start the app from the project directory, binding it to the host’s Tailscale IPv4 address.
+
+```sh
+python3 web.py --bind "$(tailscale ip -4)"
+```
+
+On your other device, open the exact `http://` address printed in the terminal. Sign in as `scanner` with the password printed there, then choose **Check scanner**. On a trusted private tailnet, you can add `--no-login` to the command to skip browser sign-in. With that option, devices that can reach the app over your tailnet can issue scanner commands. Keep the app off the public internet.
+
+## First steps in the browser
+
+Keep the terminal running while using the programmer. Press Ctrl+C to stop the app. The app version appears next to BCD325P2, and **Check scanner** shows the radio firmware, detected USB port, and baud rate. The web app returns the radio to Scan after programming.
+
+**Export channels** downloads a JSON snapshot. To add channels, open a CSV from Files, paste CSV text, or select **Load example CSV**. Enter a system name, select **Preview channels**, then review and confirm **Write new system to scanner**.
 
 ## Export existing conventional memory from the terminal
 
