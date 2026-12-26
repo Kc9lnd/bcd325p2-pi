@@ -38,6 +38,14 @@ python3 web.py --no-login
 
 On that same computer, open [http://127.0.0.1:8765](http://127.0.0.1:8765) and choose **Check scanner**. The default address is loopback, so this command serves the app only on that computer.
 
+On a desktop, add `--open-browser` to open the page in the computer's default browser when the app starts.
+
+```sh
+python3 web.py --no-login --open-browser
+```
+
+Use the URL printed in the terminal if a browser is unavailable. Omit `--no-login` to keep browser sign-in enabled.
+
 ## Connect from another device over Tailscale
 
 Use this option to open the programmer from an iPad, phone, or another computer. Set up Tailscale on both devices and connect them to the same tailnet. [Install Tailscale on Linux](https://tailscale.com/docs/install/linux).

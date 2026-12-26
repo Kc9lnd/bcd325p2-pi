@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import secrets
 import threading
+import webbrowser
 
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
 from memory import apply_operation, prepare_operation, read_band_plan, read_memory, read_memory_usage, read_quick_key_usage, selector, validate_operation
@@ -363,6 +364,15 @@ class Handler(BaseHTTPRequestHandler):
         return {"system": system, "groups": len(groups), "channels": channels}, {}
 
 
+def open_browser(url):
+    try:
+        if webbrowser.open(url, new=2):
+            return
+    except (OSError, webbrowser.Error):
+        pass
+    print(f"Could not open a browser automatically. Open {url} in your browser.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", help="Pi USB serial device (default: auto-detect)")
@@ -372,6 +382,7 @@ def main():
     parser.add_argument("--http-port", default=8765, type=int, choices=range(1024, 65536),
                         metavar="PORT")
     parser.add_argument("--no-login", action="store_true", help="Skip browser sign-in for local or private Tailscale access")
+    parser.add_argument("--open-browser", action="store_true", help="Open the app in the default browser on this computer")
     args = parser.parse_args()
     if str(args.bind) != "127.0.0.1" and args.bind not in TAILNET:
         parser.error("--bind must be 127.0.0.1 or this Pi's Tailscale IPv4 address")
@@ -379,9 +390,12 @@ def main():
     try:
         with Server((str(args.bind), args.http_port), Radio(args.port, args.baud), password) as server:
             access = "Browser sign-in disabled" if password is None else f"Username: {USERNAME}\nPassword: {password}"
-            print(f"Open http://{args.bind}:{args.http_port}\n"
+            url = f"http://{args.bind}:{args.http_port}"
+            print(f"Open {url}\n"
                   f"USB port: {args.port or 'automatic detection'}\n"
                   f"{access}", flush=True)
+            if args.open_browser:
+                threading.Thread(target=open_browser, args=(url,), daemon=True).start()
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
