@@ -55,7 +55,18 @@ Stop the local instance with Ctrl+C if it is running. Then start the app from th
 python3 web.py --bind "$(tailscale ip -4)"
 ```
 
-On your other device, open the exact `http://` address printed in the terminal. Sign in as `scanner` with the password printed there, then choose **Check scanner**. On a trusted private tailnet, you can add `--no-login` to the command to skip browser sign-in. With that option, devices that can reach the app over your tailnet can issue scanner commands. Keep the app off the public internet.
+On your other device, open the exact `http://` address printed in the terminal. Sign in as `scanner` with the password printed there, then choose **Check scanner**.
+
+## Browser sign-in and `--no-login`
+
+| Access | Browser sign-in required | Skip browser sign-in |
+| --- | --- | --- |
+| On the scanner computer | `python3 web.py` | `python3 web.py --no-login` |
+| Over Tailscale | `python3 web.py --bind "$(tailscale ip -4)"` | `python3 web.py --bind "$(tailscale ip -4)" --no-login` |
+
+Without `--no-login`, the app requires the username `scanner` and generates a new password each time it starts. The terminal prints both credentials at startup.
+
+With `--no-login`, anyone who can reach the app can use the scanner controls without a password. The default address, `127.0.0.1`, is reachable only from the scanner computer. With a Tailscale bind address, access depends on which devices your tailnet allows to reach that address and port. Use password-free Tailscale access only on a trusted private tailnet and keep the programmer off the public internet.
 
 ## First steps in the browser
 
