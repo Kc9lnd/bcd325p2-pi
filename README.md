@@ -1,20 +1,23 @@
 # BCD325P2 Linux Programmer
 
-An MIT-licensed browser and command-line programmer for the Uniden BCD325P2. Connect the scanner over USB to a Linux computer. Open the app in a browser on that computer, or connect from another device over Tailscale.
+An MIT-licensed browser and command-line programmer for the Uniden BCD325P2. Run the programmer on Linux and open it in a browser, locally or over Tailscale. The web app also runs on Windows 11. See the test status and installation steps below.
 
 The browser can add conventional and P25 Standard systems, browse and edit saved scanner memory, update MotoTRBO DMR site frequencies, export a snapshot, and read or change selected scanner settings. The snapshot covers conventional channels and P25 Standard sites and talkgroups, and MotoTRBO DMR sites and frequencies, with summary metadata for other system types.
 
-## Install on Linux
+## Compatibility
 
-Testing so far covers three distributions.
+The table records web app and USB scanner tests independently.
 
-| Distribution | Web app | USB scanner connection |
+| Platform | Web app | USB scanner connection |
 | --- | --- | --- |
 | Raspberry Pi OS (Raspbian) | Tested | Tested with a physical BCD325P2 |
 | Ubuntu | Tested | Pending |
 | Debian | Tested | Pending |
+| Windows 11 (VM) | Tested | Pending |
 
-This list will be updated as more distributions and USB connections are tested.
+This list will be updated as more platforms and USB connections are tested.
+
+## Install on Linux
 
 Install Git and the Python serial library on the computer connected to the scanner.
 
@@ -62,6 +65,45 @@ python3 web.py --no-login --open-browser
 ```
 
 If you run inside tmux, the launcher also checks that session for desktop display settings. If the terminal has no desktop display or the browser cannot start, the app keeps running. Open the printed URL in the browser on the Pi desktop, or stop the old server and retry from a fresh desktop terminal outside tmux. Omit `--no-login` to keep browser sign-in enabled.
+
+## Install on Windows 11
+
+The web app has been tested in a Windows 11 VM. Direct USB communication with the scanner is still pending.
+
+1. Install [Python 3 for Windows](https://www.python.org/downloads/windows/). Open a new PowerShell window and run `py --version` to check the installation.
+2. Download the [source ZIP](https://github.com/Kc9lnd/bcd325p2-pi/archive/refs/heads/main.zip) and extract it. In File Explorer, open the extracted folder that contains `web.py`, then choose **Open in Terminal**.
+3. In PowerShell, install the USB serial library and start the app.
+
+   ```powershell
+   py -m pip install pyserial
+   py web.py --no-login
+   ```
+
+4. Open [http://127.0.0.1:8765](http://127.0.0.1:8765) in Edge or Chromium on the Windows computer running the app. If you are using a VM, open the browser inside the VM.
+
+### Try the scanner over USB on Windows
+
+Turn on the BCD325P2 and connect it with a USB data cable. With a VM, plug the cable into the host computer and attach the scanner to the Windows guest using your VM software's USB passthrough.
+
+Stop the web app with Ctrl+C, then list the serial ports in PowerShell.
+
+```powershell
+py scanner.py ports
+```
+
+Use the COM port listed for the scanner in place of `COM3` and check the connection.
+
+```powershell
+py scanner.py --port COM3 identify
+```
+
+If the command reports the BCD325P2 model and firmware, start the app with that port and select **Check scanner** in the browser.
+
+```powershell
+py web.py --port COM3 --no-login
+```
+
+Press Ctrl+C to stop the server. Omit `--no-login` to use the browser username and password printed at startup.
 
 ## Connect from another device over Tailscale
 
