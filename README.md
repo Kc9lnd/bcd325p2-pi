@@ -242,6 +242,15 @@ Use JSON booleans for switches. Omit an unused quick key, startup key, or number
 
 Sites stay locked while the programmer writes and verifies frequencies and talkgroup IDs. If a write fails, check the scanner for a partially created system before retrying.
 
+## Add a system from Manage scanner memory
+
+Open **Manage scanner memory** and expand **Add a system**.
+
+- **Conventional**. Enter the system name and each channel's group, name, frequency in MHz, modulation, and audio type.
+- **P25 Standard trunked**. Enter the system name and each site's name and frequencies. Expand the site options to assign a quick key, select modulation or attenuation, or set the GPS location and range. Use **ID Search** to discover talkgroups or add talkgroup names and decimal IDs for **ID Scan**.
+
+Select **Preview new system**, then **Write new system to scanner** to save it. To add a channel to a system you already have, read the saved systems, open a conventional group, and select **Add channel**.
+
 ## Manage systems already on the scanner
 
 Open **Manage scanner memory** and select **Read saved systems**. Choose a system, select what to browse, then open a site or group. Names, memory indices, and assigned quick keys help distinguish duplicates.

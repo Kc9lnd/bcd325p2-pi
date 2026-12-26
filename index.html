@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.11.1</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.12.0</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
     </header>
@@ -162,6 +162,94 @@
           <p>Up to 500 talkgroup IDs, 20 groups, 256 sites, and 1,000 frequencies per system.</p>
         </details>
       </section>
+      <details class="preview" id="mem-create">
+        <summary>Add a system</summary>
+        <form id="mem-create-form">
+          <div class="settings-grid">
+            <label>System type
+              <select name="type" id="mem-create-type">
+                <option value="conventional">Conventional</option>
+                <option value="p25">P25 Standard trunked</option>
+              </select>
+            </label>
+            <label>System name <input name="system_name" required maxlength="16"></label>
+          </div>
+          <fieldset class="entry-fields" id="mem-create-conventional">
+            <legend>Conventional channels</legend>
+            <div id="mem-create-channels"></div>
+            <button type="button" data-add-entry="channel">Add another channel</button>
+          </fieldset>
+          <fieldset class="entry-fields" id="mem-create-p25" hidden disabled>
+            <legend>P25 system details</legend>
+            <label>Talkgroup mode
+              <select name="id_mode"><option value="search">ID Search</option><option value="scan">ID Scan</option></select>
+            </label>
+            <div id="mem-create-sites"></div>
+            <button type="button" data-add-entry="site">Add another site</button>
+            <fieldset class="entry-fields">
+              <legend>Talkgroups</legend>
+              <label>Talkgroup group name <input name="talkgroup_group" value="Talkgroups" maxlength="16"></label>
+              <div id="mem-create-talkgroups"></div>
+              <button type="button" data-add-entry="talkgroup">Add talkgroup</button>
+            </fieldset>
+          </fieldset>
+          <div class="actions"><button class="primary" type="submit">Preview new system</button></div>
+        </form>
+        <p id="mem-create-status" class="feedback" role="status"></p>
+        <section class="preview" id="mem-create-preview" hidden aria-labelledby="mem-create-preview-title">
+          <h3 id="mem-create-preview-title">Review new system</h3>
+          <p id="mem-create-summary"></p>
+          <div class="table-scroll" tabindex="0" aria-label="New system entries">
+            <table>
+              <thead><tr><th scope="col">Type</th><th scope="col">Name</th><th scope="col">Details</th></tr></thead>
+              <tbody id="mem-create-preview-rows"></tbody>
+            </table>
+          </div>
+          <button type="button" class="primary" id="mem-create-write">Write new system to scanner</button>
+        </section>
+      </details>
+      <template id="mem-create-channel-template">
+        <fieldset class="entry-fields preview">
+          <legend>Channel</legend>
+          <div class="settings-grid">
+            <label>Group name <input name="group" value="Channels" maxlength="16" required></label>
+            <label>Channel name <input name="name" maxlength="16" required></label>
+            <label>Frequency (MHz) <input name="frequency" inputmode="decimal" required></label>
+            <label>Modulation
+              <select name="modulation"><option value="AUTO">Auto</option><option>AM</option><option>FM</option><option>NFM</option><option>WFM</option><option>FMB</option></select>
+            </label>
+            <label>Audio type
+              <select name="audio"><option value="all">All</option><option value="analog">Analog</option><option value="digital">Digital</option></select>
+            </label>
+          </div>
+          <button type="button" data-remove-entry>Remove channel</button>
+        </fieldset>
+      </template>
+      <template id="mem-create-site-template">
+        <fieldset class="entry-fields preview">
+          <legend>Site</legend>
+          <div class="settings-grid">
+            <label>Site name <input name="name" maxlength="16" required></label>
+            <label>Control and alternate frequencies (MHz)
+              <textarea name="frequencies" rows="2" placeholder="e.g. 851.0125, 852.2500" required></textarea>
+            </label>
+          </div>
+          <details>
+            <summary>Quick key, modulation, attenuation and GPS</summary>
+          </details>
+          <button type="button" data-remove-entry>Remove site</button>
+        </fieldset>
+      </template>
+      <template id="mem-create-talkgroup-template">
+        <fieldset class="entry-fields">
+          <legend>Talkgroup</legend>
+          <div class="settings-grid">
+            <label>Talkgroup name <input name="name" maxlength="16" required></label>
+            <label>Talkgroup ID <input name="id" type="number" min="1" max="65535" step="1" required></label>
+          </div>
+          <button type="button" data-remove-entry>Remove talkgroup</button>
+        </fieldset>
+      </template>
       <p id="mem-status" class="feedback" role="status"></p>
 
       <div id="mem-picker" class="settings-grid" hidden>

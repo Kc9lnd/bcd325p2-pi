@@ -386,6 +386,12 @@ memDeleteSelected.addEventListener("click", () => {
   memRequestPreview({action: "delete-frequencies", selection, values: {rows}});
 });
 
+function memAddRowLabel(kind) {
+  if (kind === "channel") return "Add channel";
+  if (kind === "talkgroup") return "Add talkgroup";
+  return "Add site frequency";
+}
+
 function memRenderRows() {
   const rows = document.createDocumentFragment();
   const {container, system} = memView;
@@ -414,6 +420,7 @@ function memRenderRows() {
   }
   memRows.replaceChildren(rows);
   memUpdateFrequencySelection();
+  element("mem-add-row").textContent = memAddRowLabel(container.kind);
   element("mem-add-row").hidden = !editable || container.kind === "scat_frequency";
   element("mem-container-settings").hidden = !Object.keys(container.details).length;
   element("mem-container-settings").textContent =
@@ -507,7 +514,7 @@ function memEditRow(item) {
     if (["edacs_frequency", "ltr_frequency"].includes(kind)) values.lcn = item?.lcn ?? "";
     if (kind === "scat_frequency") values.volume_offset = item.volume_offset;
   }
-  memOpenEditor({action: "save-row", selection}, item ? `Edit saved entry · index ${item.index}` : "Add entry", values);
+  memOpenEditor({action: "save-row", selection}, item ? `Edit saved entry · index ${item.index}` : memAddRowLabel(kind), values);
 }
 
 element("mem-band-plan").addEventListener("click", () => {
@@ -775,4 +782,154 @@ memApply.addEventListener("click", async () => {
     showStatus(memStatus, message);
   });
   memUpdateFrequencySelection();
+});
+
+const memCreateForm = element("mem-create-form");
+const memCreateType = element("mem-create-type");
+const memCreateStatus = element("mem-create-status");
+const memCreatePreview = element("mem-create-preview");
+const memCreateLists = {
+  channel: element("mem-create-channels"),
+  site: element("mem-create-sites"),
+  talkgroup: element("mem-create-talkgroups"),
+};
+const memCreateSiteOptions = new WeakMap();
+let memCreateRevision = 0;
+let memCreatePending = null;
+
+function memClearCreatePreview() {
+  memCreateRevision++;
+  memCreatePending = null;
+  memCreatePreview.hidden = true;
+  showStatus(memCreateStatus, "");
+}
+
+function memSyncCreateRemoveButtons(kind) {
+  const list = memCreateLists[kind];
+  for (const button of list.querySelectorAll("[data-remove-entry]")) {
+    button.hidden = kind !== "talkgroup" && list.children.length === 1;
+  }
+}
+
+function memAddCreateEntry(kind) {
+  const row = element(`mem-create-${kind}-template`).content.firstElementChild.cloneNode(true);
+  if (kind === "site") {
+    const options = siteOptionFields();
+    row.querySelector("details").append(options.fields);
+    memCreateSiteOptions.set(row, options);
+  }
+  row.querySelector("[data-remove-entry]").addEventListener("click", () => {
+    row.remove();
+    memSyncCreateRemoveButtons(kind);
+    memClearCreatePreview();
+  });
+  memCreateLists[kind].append(row);
+  memSyncCreateRemoveButtons(kind);
+  return row;
+}
+
+function memCreatePayload(type) {
+  const system = memCreateForm.elements.namedItem("system_name").value.trim();
+  if (type === "conventional") {
+    const lines = Array.from(memCreateLists.channel.children, row =>
+      ["group", "name", "frequency", "modulation", "audio"].map(key =>
+        '"' + row.elements.namedItem(key).value.trim().replaceAll('"', '""') + '"').join(","));
+    return {system, csv: ["group,name,frequency_mhz,modulation,audio_type", ...lines].join("\n")};
+  }
+
+  const sites = Array.from(memCreateLists.site.children, row => ({
+    name: row.elements.namedItem("name").value.trim(),
+    frequencies_mhz: row.elements.namedItem("frequencies").value.trim().split(/[\s,;]+/).filter(Boolean),
+    ...readSiteOptions(memCreateSiteOptions.get(row)),
+  }));
+  const talkgroups = Array.from(memCreateLists.talkgroup.children, row => ({
+    name: row.elements.namedItem("name").value.trim(),
+    id: Number(row.elements.namedItem("id").value),
+  }));
+  const group = memCreateForm.elements.namedItem("talkgroup_group").value.trim();
+  const id_search = memCreateForm.elements.namedItem("id_mode").value === "search";
+  return {config: {name: system, sites, id_search, groups: talkgroups.length ? [{name: group, talkgroups}] : []}};
+}
+
+function memRenderCreatePreview(type, result) {
+  const rows = document.createDocumentFragment();
+  let summary;
+  if (type === "conventional") {
+    for (const channel of result.channels) {
+      appendRow(rows, ["Channel", channel.name,
+        `${channel.group} · ${channel.mhz} MHz · ${channel.modulation} · ${channel.audio}`]);
+    }
+    summary = `${result.system} · ${result.channels.length} channel(s) in ${result.groups} group(s)`;
+  } else {
+    for (const site of result.sites) {
+      appendRow(rows, ["Site settings", site.name, describeSiteOptions(site)]);
+      for (const {mhz, serial_mhz} of site.frequencies) {
+        const frequency = Number(mhz) === Number(serial_mhz) ? `${mhz} MHz` : `${mhz} MHz → ${serial_mhz} MHz sent over USB`;
+        appendRow(rows, ["Site frequency", site.name, frequency]);
+      }
+    }
+    let talkgroups = 0;
+    for (const group of result.groups) {
+      talkgroups += group.talkgroups.length;
+      for (const item of group.talkgroups) {
+        appendRow(rows, ["Talkgroup", item.name, `${group.name} · ID ${item.id}`]);
+      }
+    }
+    summary = `${result.name} · ${result.sites.length} site(s) · ${talkgroups} talkgroup(s) · ID ${result.id_search ? "Search" : "Scan"}`;
+  }
+  element("mem-create-summary").textContent = summary;
+  element("mem-create-preview-rows").replaceChildren(rows);
+  memCreatePreview.hidden = false;
+}
+
+memCreateForm.addEventListener("input", memClearCreatePreview);
+memCreateForm.addEventListener("invalid", event => {
+  const details = event.target.closest("details");
+  if (details) details.open = true;
+}, true);
+memCreateType.addEventListener("change", () => {
+  for (const type of ["conventional", "p25"]) {
+    const section = element(`mem-create-${type}`);
+    section.hidden = section.disabled = type !== memCreateType.value;
+  }
+  memClearCreatePreview();
+});
+for (const button of memCreateForm.querySelectorAll("[data-add-entry]")) {
+  button.addEventListener("click", () => {
+    memClearCreatePreview();
+    memAddCreateEntry(button.dataset.addEntry).querySelector("input").focus();
+  });
+}
+memAddCreateEntry("channel");
+memAddCreateEntry("site");
+
+memCreateForm.addEventListener("submit", event => {
+  event.preventDefault();
+  if (operationActive) return;
+  memClearCreatePreview();
+  const revision = memCreateRevision;
+  const type = memCreateType.value;
+  run(memCreateStatus, "Validating new system…", async () => {
+    const payload = memCreatePayload(type);
+    const result = await (await request(type === "p25" ? "p25-preview" : "preview", payload)).json();
+    if (revision !== memCreateRevision) {
+      showStatus(memCreateStatus, "The system changed. Preview it again before writing.");
+      return;
+    }
+    memRenderCreatePreview(type, result);
+    memCreatePending = {payload, action: type === "p25" ? "p25-program" : "program",
+      name: type === "p25" ? result.name : result.system};
+    showStatus(memCreateStatus, "");
+  });
+});
+
+element("mem-create-write").addEventListener("click", () => {
+  if (operationActive || !memCreatePending) return;
+  const {payload, action, name} = memCreatePending;
+  if (!window.confirm(`Write the new system "${name}" to the scanner?`)) return;
+  run(memCreateStatus, "Writing and verifying the new system. Keep the scanner connected…", async () => {
+    const result = await (await request(action, payload)).json();
+    memClearCreatePreview();
+    showStatus(memCreateStatus, `Created ${result.system}. Select Read saved systems to find it.`);
+  });
 });
