@@ -215,6 +215,24 @@ element("volume-down").addEventListener("click", () => updateVolume({ step: -1 }
 element("volume-up").addEventListener("click", () => updateVolume({ step: 1 }));
 volumeControl.addEventListener("change", () => updateVolume({ level: volumeControl.valueAsNumber }));
 
+const enabledQuickKeyButton = element("read-enabled-quick-keys");
+const enabledQuickKeyStatus = element("enabled-quick-keys-status");
+
+function renderEnabledQuickKeys(keys) {
+  const list = element("enabled-quick-keys-list");
+  list.textContent = keys.length ? keys.join(", ") : "No system or site quick keys are on.";
+  list.hidden = false;
+  enabledQuickKeyButton.textContent = "Refresh enabled keys";
+  showStatus(enabledQuickKeyStatus, "");
+}
+
+enabledQuickKeyButton.addEventListener("click", () => {
+  run(enabledQuickKeyStatus, "Reading enabled quick keys…", async () => {
+    const { enabled_keys } = await (await request("enabled-quick-keys")).json();
+    renderEnabledQuickKeys(enabled_keys);
+  });
+});
+
 const quickKeyNumber = element("quick-key-number");
 const quickKeyStatus = element("quick-key-status");
 quickKeyNumber.addEventListener("input", () => showStatus(quickKeyStatus, ""));
@@ -226,6 +244,7 @@ for (const [id, enabled] of [["quick-key-read", null], ["quick-key-on", true], [
     }
     run(quickKeyStatus, "Checking scanner quick key…", async () => {
       const result = await (await request("site-quick-key", { key: quickKeyNumber.valueAsNumber, enabled })).json();
+      renderEnabledQuickKeys(result.enabled_keys);
       const state = result.enabled === null ? "unassigned" : result.enabled ? "on" : "off";
       showStatus(quickKeyStatus, `Quick key ${result.key} is ${state}.`);
     });

@@ -280,10 +280,28 @@ class WebTests(unittest.TestCase):
         radio = Radio("/dev/ttyACM0", 115200)
         with patch("web.connect") as connect:
             connect.return_value.__enter__.return_value = Scanner(port)
-            self.assertEqual(radio.run("site-quick-key", 10, True), {"key": 10, "enabled": True, "_scan_resumed": True})
-            self.assertEqual(radio.run("site-quick-key", 6, False), {"key": 6, "enabled": False, "_scan_resumed": True})
-            self.assertEqual(radio.run("site-quick-key", 11, True), {"key": 11, "enabled": None, "_scan_resumed": True})
+            self.assertEqual(radio.run("site-quick-key", 10, True), {"key": 10, "enabled": True, "enabled_keys": [6, 10], "_scan_resumed": True})
+            self.assertEqual(radio.run("site-quick-key", 6, False), {"key": 6, "enabled": False, "enabled_keys": [10], "_scan_resumed": True})
+            self.assertEqual(radio.run("site-quick-key", 11, True), {"key": 11, "enabled": None, "enabled_keys": [10], "_scan_resumed": True})
         self.assertFalse(port.exchanges)
+
+    def test_enabled_quick_keys_reads_all_pages_without_writing(self):
+        scanner_id = [("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07")]
+        pages = ["1000020001", "0000000001", *(["0000000000"] * 7), "0000000010"]
+        port = SerialScript([*scanner_id, ("PRG", "PRG,OK"),
+                             ("QSL", "QSL," + ",".join(pages)),
+                             ("EPG", "EPG,OK"), ("KEY,S,P", "KEY,OK")])
+        radio = Radio("/dev/ttyACM0", 115200)
+        with patch("web.connect") as connect:
+            connect.return_value.__enter__.return_value = Scanner(port)
+            self.assertEqual(radio.run("site-quick-key"),
+                             {"enabled_keys": [0, 1, 10, 99], "_scan_resumed": True})
+        self.assertFalse(port.exchanges)
+        self.radio.run.return_value = {"enabled_keys": [0, 1, 10, 99]}
+        status, _, body = self.call("/api/enabled-quick-keys", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"enabled_keys": [0, 1, 10, 99]})
+        self.radio.run.assert_called_once_with("site-quick-key")
 
     def test_live_adjustment_routes_validate_inputs(self):
         self.assertEqual(self.call("/api/site-quick-key", {"key": 100})[0], 400)

@@ -35,7 +35,7 @@ ASSETS = {
     "/rr.js": ("rr.js", "text/javascript; charset=utf-8"),
 }
 USERNAME = "scanner"
-API_PATHS = {"/api/live-volume", "/api/site-quick-key", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
+API_PATHS = {"/api/live-volume", "/api/site-quick-key", "/api/enabled-quick-keys", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
              "/api/p25-preview", "/api/p25-program", "/api/settings", "/api/settings-save",
              "/api/alert-settings", "/api/alert-settings-save",
              "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
@@ -272,6 +272,8 @@ class Handler(BaseHTTPRequestHandler):
             if step is not None and (type(step) is not int or step not in (-1, 1) or level is not None):
                 raise ValueError("Choose one volume level or one step.")
             return radio.run("live-volume", {"level": level, "step": step}), {}
+        if self.path == "/api/enabled-quick-keys":
+            return radio.run("site-quick-key"), {}
         if self.path == "/api/site-quick-key":
             key, enabled = data.get("key"), data.get("enabled")
             if type(key) is not int or not 0 <= key <= 99:

@@ -184,29 +184,35 @@ class Scanner:
     def press_live_key(self, action):
         self.set("KEY", LIVE_KEYS[action], "P")
 
-    def site_quick_key(self, key, enabled=None):
-        def read_pages():
-            pages = self.ask("QSL", minimum=10)[:10]
-            if any(not re.fullmatch(r"[012]{10}", page) for page in pages):
-                raise ScannerError("QSL: scanner returned invalid quick key states")
-            return pages
+    def read_site_quick_key_pages(self):
+        pages = self.ask("QSL", minimum=10)[:10]
+        if any(not re.fullmatch(r"[012]{10}", page) for page in pages):
+            raise ScannerError("QSL: scanner returned invalid quick key states")
+        return pages
 
-        page, digit = divmod(key, 10)
-        column = (digit - 1) % 10  # The display orders each page as 1–9, then 0.
-        pages = read_pages()
-        state = pages[page][column]
-        if state == "0":
-            return {"key": key, "enabled": None}
-        if enabled is not None:
-            desired = "1" if enabled else "2"
-            if state != desired:
-                row = pages[page]
-                pages[page] = row[:column] + desired + row[column + 1:]
-                self.set("QSL", *pages)
-                state = read_pages()[page][column]
+    def site_quick_key(self, key=None, enabled=None):
+        pages = self.read_site_quick_key_pages()
+        result = {}
+        if key is not None:
+            page, digit = divmod(key, 10)
+            column = (digit - 1) % 10  # The display orders each page as 1–9, then 0.
+            state = pages[page][column]
+            if state != "0" and enabled is not None:
+                desired = "1" if enabled else "2"
                 if state != desired:
-                    raise ScannerError(f"QSL: quick key {key} did not confirm the requested state")
-        return {"key": key, "enabled": state == "1"}
+                    row = pages[page]
+                    pages[page] = row[:column] + desired + row[column + 1:]
+                    self.set("QSL", *pages)
+                    pages = self.read_site_quick_key_pages()
+                    state = pages[page][column]
+                    if state != desired:
+                        raise ScannerError(f"QSL: quick key {key} did not confirm the requested state")
+            result = {"key": key, "enabled": None if state == "0" else state == "1"}
+        result["enabled_keys"] = [
+            page * 10 + digit for page, row in enumerate(pages)
+            for digit in range(10) if row[(digit - 1) % 10] == "1"
+        ]
+        return result
 
     @contextmanager
     def programming(self, *, resume_scan=False):

@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.10.3</span></p>
+      <p class="model">Uniden BCD325P2 <span class="app-version">App v0.10.4</span></p>
       <h1>Scanner programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on the scanner connected to your Raspberry Pi.</p>
     </header>
@@ -36,6 +36,12 @@
               </span>
             </div>
           </div>
+          <section class="live-adjustment" aria-labelledby="enabled-quick-keys-title">
+            <h3 id="enabled-quick-keys-title">Enabled system / site quick keys</h3>
+            <p id="enabled-quick-keys-list" aria-live="polite" hidden></p>
+            <button type="button" id="read-enabled-quick-keys">Read enabled keys</button>
+            <p class="feedback" id="enabled-quick-keys-status" role="status"></p>
+          </section>
           <section class="preview" id="site-key-guide" hidden aria-labelledby="site-key-guide-title">
             <h3 id="site-key-guide-title" tabindex="-1">Assign a site quick key</h3>
             <p id="site-key-guide-target"></p>

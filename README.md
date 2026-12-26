@@ -89,6 +89,8 @@ If the scanner refuses a direct site quick-key write, choose the desired key und
 
 Live refresh pauses when the tab is in the background or during a programming operation. Clear **Live refresh** to leave the last screen displayed. If another service is using the serial port, pause that service before using the panel.
 
+Under **Scanner display and controls**, use **Read enabled keys** to see the system and site quick keys that are on across all ten pages. The list stays visible while the scanner display cycles and updates when you use **Turn on** or **Turn off**. Use **Refresh enabled keys** after making changes with the keypad or on the scanner.
+
 ## Import sites and talkgroups from RadioReference
 
 Open **RadioReference import** in the browser. Go to the trunked system in the [RadioReference database](https://www.radioreference.com/db/) and download the **Sites CSV** and **Talkgroups CSV** from its download page, or copy each table with its column headers and paste it into the corresponding box. If you only need one site, choose **Enter one site by hand** and paste its frequencies.
