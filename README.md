@@ -6,7 +6,15 @@ The browser can add conventional and P25 Standard systems, browse and edit saved
 
 ## Install on Linux
 
-Raspberry Pi OS (Raspbian) and Ubuntu are the only distributions tested so far. The programmer has been used with a physical scanner on Raspberry Pi OS. The web app has started successfully on Ubuntu, where USB testing is still pending. This list will be updated as more distributions are tested.
+Testing so far covers three distributions.
+
+| Distribution | Web app | USB scanner connection |
+| --- | --- | --- |
+| Raspberry Pi OS (Raspbian) | Tested | Tested with a physical BCD325P2 |
+| Ubuntu | Tested | Pending |
+| Debian | Tested | Pending |
+
+This list will be updated as more distributions and USB connections are tested.
 
 Install Git and the Python serial library on the computer connected to the scanner.
 
