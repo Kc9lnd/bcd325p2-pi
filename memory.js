@@ -271,8 +271,10 @@ function memUpdateKeyOptions() {
   const owners = byKey.get(field.value) ?? [];
   const others = owners.filter(owner => !isCurrent(owner));
   const partial = memKeyUsage.complete ? "" : " Some assignments could not be read.";
+  const names = others.slice(0, 3).map(memKeyOwnerLabel).join(", ");
+  const more = others.length > 3 ? ` and ${others.length - 3} more. Open See saved assignments by key for the full list` : "";
   selectedUsage.textContent = others.length
-    ? `Key ${field.value} is already assigned to ${others.map(memKeyOwnerLabel).join(", ")}.${partial}`
+    ? `Key ${field.value} is already assigned to ${names}${more}.${partial}`
     : owners.length ? `Key ${field.value} is your current assignment.${partial}`
     : memKeyUsage.complete ? `Key ${field.value} is free.` : `Key ${field.value} could not be verified.`;
   selectedUsage.hidden = false;
@@ -700,7 +702,7 @@ function memOpenEditor(operation, title, values) {
     });
     memShowKeyUsage("mem-single-key-usage");
   }
-  memFields.querySelector("input, select")?.focus();
+  memFields.querySelector("input:not(:disabled), select:not(:disabled)")?.focus();
 }
 
 function memRename(level) {
