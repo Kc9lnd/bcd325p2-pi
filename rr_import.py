@@ -27,6 +27,18 @@ def scanner_label(text, fallback):
     return clean[:16].strip() or fallback
 
 
+def unique_scanner_label(text, fallback, labels):
+    base = scanner_label(text, fallback)
+    name = base
+    suffix = 2
+    while name.casefold() in labels:
+        ending = f" {suffix}"
+        name = base[:16 - len(ending)].strip() + ending
+        suffix += 1
+    labels.add(name.casefold())
+    return name
+
+
 def text_rows(text):
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Choose a CSV or paste a RadioReference table first.")
@@ -91,14 +103,7 @@ def parse_sites(text):
             frequencies = site_frequencies(row[header[1]:])
         except ValueError as error:
             raise ValueError(f"Site table row {line}: {error}") from error
-        base = scanner_label(source_name, f"Site {len(sites) + 1}")
-        radio_name = base
-        suffix = 2
-        while radio_name.casefold() in labels:
-            ending = f" {suffix}"
-            radio_name = base[:16 - len(ending)].strip() + ending
-            suffix += 1
-        labels.add(radio_name.casefold())
+        radio_name = unique_scanner_label(source_name, f"Site {len(sites) + 1}", labels)
         sites.append({"name": radio_name, "source_name": source_name, "frequencies": frequencies})
     if not sites:
         raise ValueError("No sites found. Use the Sites CSV or copy the site table with its Name and Frequencies headers.")
@@ -110,6 +115,8 @@ def parse_talkgroups(text):
     category = ""
     talkgroups = []
     skipped = []
+    group_names = {}
+    group_labels = set()
     for line, row in text_rows(text):
         keys = [key(value) for value in row]
         id_column = column(keys, ("decimal", "dec", "talkgroup id", "tgid"))
@@ -133,11 +140,15 @@ def parse_talkgroups(text):
         tgid = int(match[1])
         source_name = cell(row, alpha) or cell(row, desc) or f"TG {tgid}"
         source_mode = cell(row, mode)
+        source_category = cell(row, group) or category or cell(row, tag) or "Uncategorized"
+        if source_category not in group_names:
+            group_names[source_category] = unique_scanner_label(
+                source_category, "Talkgroups", group_labels)
         # The table uses uppercase E/Enc for fully encrypted talkgroups.
         encryption = bool(re.search(r"(?:Enc|^ENC$|^[ADTM]E$|^E$|\bEncrypted\b)", source_mode))
         talkgroups.append({"id": tgid, "name": scanner_label(source_name, f"TG {tgid}"),
                            "source_name": source_name, "description": cell(row, desc),
-                           "category": cell(row, group) or category or cell(row, tag) or "Uncategorized",
+                           "category": source_category, "group_name": group_names[source_category],
                            "mode": source_mode, "encrypted": encryption})
     if not talkgroups:
         raise ValueError("No talkgroups found. Use the Talkgroups CSV or copy the table with its DEC and Alpha Tag headers.")

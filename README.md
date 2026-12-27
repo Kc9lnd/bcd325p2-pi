@@ -258,7 +258,9 @@ Sites stay locked while the programmer writes and verifies frequencies and talkg
 
 Open **Manage scanner memory**, then choose **Add a system** from **Add or edit saved systems**.
 
-Select **Read quick key assignments** to see which keys are free or in use. The dropdown identifies the saved system or site using a key, and selecting a shared key shows every saved assignment. Conventional systems use a system quick key. Trunked systems use a quick key for each site. The conventional CSV form also shows quick key assignments.
+Opening **Add a system** reads the saved quick key assignments. Use **Refresh quick key assignments** to read them again. The dropdown identifies the saved system or site using a key, and selecting a shared key shows every saved assignment. Conventional systems use a system quick key. Trunked systems use a quick key for each site. In the conventional CSV form, select **Read quick key assignments**.
+
+For **P25 Standard Trunk**, enter a system name and open **Paste RadioReference tables**. Paste the Sites table, the Talkgroups table, or both, including their headers. You can also paste the corresponding CSV contents. **Load pasted sites and talkgroups** puts the entries into the form for editing and uses the RadioReference categories as talkgroup groups. Duplicate entries and fully encrypted talkgroups are skipped. The form accepts up to 256 sites and 500 talkgroups in up to 20 groups. Copy a subset of a larger system, then preview the programming before writing it to the scanner.
 
 | System type | Details to enter |
 | --- | --- |

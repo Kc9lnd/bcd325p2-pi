@@ -54,6 +54,20 @@ class RadioReferenceTests(unittest.TestCase):
         self.assertTrue(first["encrypted"])
         self.assertFalse(second["encrypted"])
 
+    def test_import_group_names_fit_scanner_and_distinguish_similar_categories(self):
+        csv = (
+            "DEC,Alpha Tag,Category\n"
+            '100,First,"County Fire Operations, East"\n'
+            '101,Second,"County Fire Operations, West"\n'
+            '102,Third,"County Fire Operations, East"\n'
+        )
+        first, second, third = parse_talkgroups(csv)["talkgroups"]
+        self.assertLessEqual(len(first["group_name"]), 16)
+        self.assertLessEqual(len(second["group_name"]), 16)
+        self.assertNotIn(",", first["group_name"])
+        self.assertNotEqual(first["group_name"], second["group_name"])
+        self.assertEqual(first["group_name"], third["group_name"])
+
     def test_dmr_requires_explicit_lcn_and_accepts_larger_talkgroup_ids(self):
         sites = [{"name": "Central", "frequencies": [{"mhz": "451.0250", "color": "SRCH"}]}]
         data = source(type="TRBO", target=1, sites=sites, talkgroups=[{"id": 80000, "name": "Local"}])

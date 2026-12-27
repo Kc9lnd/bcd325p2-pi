@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.4</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.5</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -185,7 +185,7 @@
       <section class="preview" id="mem-create" aria-labelledby="mem-create-title" hidden>
         <h3 id="mem-create-title">Add a system</h3>
         <div>
-          <button type="button" data-read-new-key-usage>Read quick key assignments</button>
+          <button type="button" id="mem-create-read-keys" data-read-new-key-usage>Refresh quick key assignments</button>
           <p class="feedback" role="status"></p>
         </div>
         <form id="mem-create-form">
@@ -230,6 +230,20 @@
               </label>
             </div>
             <small id="mem-create-dmr-hint" hidden>Requires the DMR upgrade on the scanner.</small>
+            <details id="mem-create-rr" hidden>
+              <summary>Paste RadioReference tables</summary>
+              <p>Copy the Sites and Talkgroups tables with their headers, or paste the corresponding CSV contents. You can load either table or both together, then edit the entries before previewing.</p>
+              <div class="settings-grid">
+                <label for="mem-create-rr-sites">Sites table
+                  <textarea id="mem-create-rr-sites" rows="5" spellcheck="false" placeholder="Include the site names and frequencies"></textarea>
+                </label>
+                <label for="mem-create-rr-talkgroups">Talkgroups table
+                  <textarea id="mem-create-rr-talkgroups" rows="5" spellcheck="false" placeholder="Include the DEC and Alpha Tag headers"></textarea>
+                </label>
+              </div>
+              <button type="button" id="mem-create-rr-load">Load pasted sites and talkgroups</button>
+              <p id="mem-create-rr-status" class="feedback" role="status"></p>
+            </details>
             <div id="mem-create-sites"></div>
             <button type="button" data-add-entry="site">Add another site</button>
             <fieldset class="entry-fields" id="mem-create-group">
@@ -495,6 +509,7 @@
           <div class="settings-grid">
             <label>Talkgroup name <input name="name" maxlength="16" required></label>
             <label>Talkgroup ID <input name="id" inputmode="numeric" required></label>
+            <label data-create-talkgroup-group hidden>Group name <input name="group" maxlength="16" placeholder="Use the system’s talkgroup group name"></label>
             <label>Talkgroup number tag <input name="number_tag" type="number" min="0" max="999" placeholder="None"></label>
             <label data-motorola-audio hidden>Audio type
               <select name="audio" disabled><option value="all">All</option><option value="analog">Analog Only</option><option value="digital">Digital Only</option></select>

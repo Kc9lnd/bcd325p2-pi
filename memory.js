@@ -178,6 +178,7 @@ memSystem.addEventListener("change", () => {
   if (!memCreatePanel.hidden) {
     showStatus(memStatus, "");
     element("mem-create-type").focus();
+    readNewKeyUsage(element("mem-create-read-keys"));
     return;
   }
   if (!memSystem.value) return;
@@ -1302,7 +1303,7 @@ function memSyncCreateRemoveButtons(kind) {
   }
 }
 
-function memAddCreateEntry(kind) {
+function memAddCreateEntry(kind, batch) {
   const row = element(`mem-create-${kind}-template`).content.firstElementChild.cloneNode(true);
   if (kind === "channel" || kind === "talkgroup") {
     row.querySelector("details").append(element("mem-create-alert-template").content.cloneNode(true));
@@ -1334,10 +1335,17 @@ function memAddCreateEntry(kind) {
     memSyncCreateRemoveButtons(kind);
     memClearCreatePreview();
   });
-  memCreateLists[kind].append(row);
-  memSyncCreateType();
-  memSyncCreateRemoveButtons(kind);
+  (batch ?? memCreateLists[kind]).append(row);
+  if (!batch) {
+    memSyncCreateType();
+    memSyncCreateRemoveButtons(kind);
+  }
   return row;
+}
+
+function memTalkgroupGroup(row, type) {
+  const fallback = memCreateForm.elements.namedItem("talkgroup_group").value.trim();
+  return type === "P25S" ? row.elements.namedItem("group").value.trim() || fallback : fallback;
 }
 
 function memCreatePayload(type) {
@@ -1362,7 +1370,8 @@ function memCreatePayload(type) {
     ...readSiteOptions(memCreateSiteOptions.get(row)),
     ...(type === "EDC" ? {edacs_type: row.elements.namedItem("edacs_type").value} : {}),
   }));
-  const talkgroups = type === "EDS" ? [] : Array.from(memCreateLists.talkgroup.children, row => {
+  const groups = new Map();
+  for (const row of type === "EDS" ? [] : memCreateLists.talkgroup.children) {
     const value = row.elements.namedItem("id").value.trim();
     if (type !== "LTR" && !/^[0-9]+$/.test(value)) throw new Error("Enter a decimal talkgroup ID.");
     const tag = row.elements.namedItem("number_tag").value;
@@ -1372,18 +1381,21 @@ function memCreatePayload(type) {
       const value = row.elements.namedItem(key).value;
       if (value !== "") settings[key] = ["alert_color", "alert_pattern"].includes(key) ? value : Number(value);
     }
-    return {name: row.elements.namedItem("name").value.trim(), id: type === "LTR" ? value : Number(value),
+    const name = memTalkgroupGroup(row, type);
+    const key = name.toLowerCase();
+    if (!groups.has(key)) groups.set(key, {name, talkgroups: []});
+    groups.get(key).talkgroups.push({name: row.elements.namedItem("name").value.trim(),
+      id: type === "LTR" ? value : Number(value),
       priority: row.elements.namedItem("priority").checked, ...settings,
-      ...(type === "MOT" ? {audio} : {}), ...(tag === "" ? {} : {number_tag: Number(tag)})};
-  });
-  const group = memCreateForm.elements.namedItem("talkgroup_group").value.trim();
+      ...(type === "MOT" ? {audio} : {}), ...(tag === "" ? {} : {number_tag: Number(tag)})});
+  }
   const id_search = type !== "EDS" && memCreateForm.elements.namedItem("id_mode").value === "search";
   const number_tag = memCreateForm.elements.namedItem("number_tag").value;
   return {config: {type, name: system, sites, id_search,
     number_tag: number_tag === "" ? null : Number(number_tag),
     priority_id_scan: ["MOT", "P25S"].includes(type) && memCreateForm.elements.namedItem("priority_id_scan").checked,
     ...(type === "P25F" ? {p25_nac: memCreateForm.elements.namedItem("p25_nac").value.trim() || "Search"} : {}),
-    groups: talkgroups.length ? [{name: group, talkgroups}] : [],
+    groups: [...groups.values()],
   }};
 }
 
@@ -1471,6 +1483,7 @@ function memSyncCreateType() {
   const nac = element("mem-create-nac");
   nac.querySelector("input").disabled = nac.hidden = type !== "P25F";
   element("mem-create-dmr-hint").hidden = type !== "TRBO" && type !== "DMR";
+  element("mem-create-rr").hidden = type !== "P25S";
   memCreateForm.querySelector('[data-add-entry="site"]').hidden = scat;
   const [label, example] = memCreateFrequencyFormats[type] ??
     [type === "P25S" || type === "MOT" ? "Control and alternate frequencies (MHz)" : "Site frequencies (MHz)", "851.0125, 852.2500"];
@@ -1484,6 +1497,7 @@ function memSyncCreateType() {
     row.elements.namedItem("edacs_type").disabled = edacs.hidden = type !== "EDC";
   });
   for (const row of memCreateLists.talkgroup.children) {
+    row.querySelector("[data-create-talkgroup-group]").hidden = type !== "P25S";
     const id = row.elements.namedItem("id");
     id.placeholder = type === "LTR" ? "e.g. 0-01-101" : "Decimal ID";
     id.inputMode = type === "LTR" ? "text" : "numeric";
@@ -1504,7 +1518,79 @@ for (const button of memCreateForm.querySelectorAll("[data-add-entry]")) {
   });
 }
 memAddCreateEntry("channel");
-memAddCreateEntry("site");
+const initialCreateSite = memAddCreateEntry("site");
+let initialCreateSiteEdited = false;
+initialCreateSite.addEventListener("input", () => { initialCreateSiteEdited = true; }, {once: true});
+initialCreateSite.addEventListener("change", () => { initialCreateSiteEdited = true; }, {once: true});
+
+element("mem-create-rr-load").addEventListener("click", () => {
+  if (operationActive || memCreateType.value !== "P25S") return;
+  const status = element("mem-create-rr-status");
+  const sitesText = element("mem-create-rr-sites").value.trim();
+  const talksText = element("mem-create-rr-talkgroups").value.trim();
+  if (!sitesText && !talksText) {
+    showStatus(status, "Paste a Sites or Talkgroups table with its headers.", true);
+    return;
+  }
+  const revision = memCreateRevision;
+  run(status, "Reading the pasted RadioReference tables…", async () => {
+    const [siteData, talkData] = await Promise.all([
+      sitesText ? request("rr-parse", {kind: "sites", text: sitesText}).then(reply => reply.json()) : null,
+      talksText ? request("rr-parse", {kind: "talkgroups", text: talksText}).then(reply => reply.json()) : null,
+    ]);
+    if (revision !== memCreateRevision || memCreateType.value !== "P25S") {
+      throw new Error("The form changed while the tables were loading. Load the pasted tables again.");
+    }
+
+    const siteRows = [...memCreateLists.site.children];
+    const placeholder = siteRows.length === 1 && siteRows[0] === initialCreateSite && !initialCreateSiteEdited;
+    const siteNames = new Set(siteRows.map(row => row.elements.namedItem("name").value.trim().toLowerCase()));
+    const sites = (siteData?.sites ?? []).filter(site => !siteNames.has(site.name.toLowerCase()));
+    if (sites.length && siteRows.length - Number(placeholder) + sites.length > 256) {
+      throw new Error("A P25 system supports up to 256 sites. Paste a smaller Sites table.");
+    }
+
+    const talkRows = [...memCreateLists.talkgroup.children];
+    const groups = new Set(talkRows.map(row => memTalkgroupGroup(row, "P25S").toLowerCase()));
+    const ids = new Set(talkRows.map(row => Number(row.elements.namedItem("id").value)));
+    const talkgroups = [];
+    for (const item of talkData?.talkgroups ?? []) {
+      if (item.encrypted || ids.has(item.id)) continue;
+      ids.add(item.id);
+      groups.add(item.group_name.toLowerCase());
+      talkgroups.push(item);
+    }
+    if (talkgroups.length && (talkRows.length + talkgroups.length > 500 || groups.size > 20)) {
+      throw new Error("A P25 system supports up to 500 talkgroups in 20 groups. Paste selected categories or rows.");
+    }
+    const siteBatch = document.createDocumentFragment();
+    for (const site of sites) {
+      const row = memAddCreateEntry("site", siteBatch);
+      row.elements.namedItem("name").value = site.name;
+      row.elements.namedItem("frequencies").value = site.frequencies.map(entry => entry.mhz).join("\n");
+    }
+    const talkBatch = document.createDocumentFragment();
+    for (const item of talkgroups) {
+      const row = memAddCreateEntry("talkgroup", talkBatch);
+      row.elements.namedItem("id").value = String(item.id);
+      row.elements.namedItem("name").value = item.name;
+      row.elements.namedItem("group").value = item.group_name;
+    }
+    if (sites.length && placeholder) initialCreateSite.remove();
+    memCreateLists.site.append(siteBatch);
+    memCreateLists.talkgroup.append(talkBatch);
+    memSyncCreateType();
+    memClearCreatePreview();
+    const skippedSites = (siteData?.sites.length ?? 0) - sites.length;
+    const skippedTalks = (talkData?.talkgroups.length ?? 0) - talkgroups.length;
+    const invalidRows = talkData?.skipped_rows ?? [];
+    const summary = [`Added ${sites.length} sites and ${talkgroups.length} talkgroups to the form.`];
+    if (skippedSites) summary.push(`Skipped ${skippedSites} sites with matching names.`);
+    if (skippedTalks) summary.push(`Skipped ${skippedTalks} encrypted or duplicate talkgroups.`);
+    if (invalidRows.length) summary.push(`Check talkgroup rows ${invalidRows.join(", ")} for missing or invalid IDs.`);
+    showStatus(status, summary.join(" "));
+  });
+});
 
 memCreateForm.addEventListener("submit", event => {
   event.preventDefault();
