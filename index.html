@@ -9,12 +9,13 @@
   <script src="/app.js" defer></script>
   <script src="/dmr.js" defer></script>
   <script src="/memory.js" defer></script>
+  <script src="/profiles.js" defer></script>
   <script src="/rr.js" defer></script>
 </head>
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.13.6</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.14.0</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
     </header>
@@ -144,6 +145,30 @@
         <button id="export" type="button">Export channels</button>
       </div>
       <p id="export-status" class="feedback" role="status"></p>
+      <section class="preview" aria-labelledby="location-profile-title">
+        <h3 id="location-profile-title">Location profiles</h3>
+        <p>Save the scanner’s current programming to a file, or replace all saved scan systems with a profile for this scanner model.</p>
+        <div class="actions">
+          <button id="profile-export" type="button">Download location profile</button>
+        </div>
+        <label for="profile-file">Choose or drop a location profile</label>
+        <input id="profile-file" type="file" accept=".json,application/json">
+        <div class="actions">
+          <button id="profile-preview" type="button">Preview replacement</button>
+        </div>
+        <div id="profile-plan" hidden>
+          <p id="profile-summary"></p>
+          <details><summary>Systems to remove</summary><ul id="profile-current"></ul></details>
+          <details><summary>Systems to install</summary><ul id="profile-incoming"></ul></details>
+          <p>The programmer saves a recovery profile on the computer running the programmer before replacing the systems. Startup messages, weather alerts, and Fire Tone-Out settings stay on the scanner.</p>
+          <label for="profile-confirm">Type REPLACE SCAN SYSTEMS to confirm</label>
+          <input id="profile-confirm" type="text" autocomplete="off" spellcheck="false">
+          <div class="actions">
+            <button id="profile-replace" type="button" class="danger" disabled>Replace scan systems</button>
+          </div>
+        </div>
+        <p id="profile-status" class="feedback" role="status"></p>
+      </section>
       <section class="preview" aria-labelledby="memory-usage-title">
         <h3 id="memory-usage-title">Scanner memory usage</h3>
         <button id="mem-read-usage" type="button">Read memory usage</button>

@@ -20,6 +20,7 @@ import threading
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
 from memory import apply_operation, prepare_operation, read_band_plan, read_memory, read_memory_usage, read_quick_key_usage, selector, validate_operation
 from alert_settings import alert_target, read_alert_settings, validate_alert_changes, write_alert_settings
+from profiles import CONFIRM, capture, replacement, validate_profile
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
 from trunk import program_trunk, validate_p25, validate_trunk
 from rr_import import apply_import, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
@@ -29,17 +30,20 @@ from scanner import (CTCSS_TONES, DCS_CODES, BAUD_RATES, LIVE_KEYS, MODEL, Scann
 TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
 LOOPBACK = ipaddress.IPv4Network("127.0.0.0/8")
 MAX_REQUEST = 256 * 1024
+PROFILE_REQUEST = 32 * 1024 * 1024
 PROJECT_ROOT = Path(__file__).resolve().parent
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/dmr.js": ("dmr.js", "text/javascript; charset=utf-8"),
+    "/profiles.js": ("profiles.js", "text/javascript; charset=utf-8"),
     "/memory.js": ("memory.js", "text/javascript; charset=utf-8"),
     "/rr.js": ("rr.js", "text/javascript; charset=utf-8"),
 }
 USERNAME = "scanner"
-API_PATHS = {"/api/live-volume", "/api/site-quick-key", "/api/enabled-quick-keys", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
+PROFILE_UPLOADS = {"/api/profile-preview", "/api/profile-replace"}
+API_PATHS = PROFILE_UPLOADS | {"/api/profile-export", "/api/live-volume", "/api/site-quick-key", "/api/enabled-quick-keys", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
              "/api/p25-preview", "/api/p25-program", "/api/trunk-preview", "/api/trunk-program", "/api/settings", "/api/settings-save",
              "/api/alert-settings", "/api/alert-settings-save",
              "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
@@ -78,8 +82,15 @@ class Radio:
                     return {"sent": system}
                 if action == "live-volume":
                     return adjust_volume(scanner, **system)
-                with scanner.programming(resume_scan=True):
-                    result = self.programming_action(scanner, firmware, action, system, groups)
+                result = None
+                try:
+                    with scanner.programming(resume_scan=True):
+                        result = self.programming_action(scanner, firmware, action, system, groups)
+                except (ScannerError, OSError) as error:
+                    if action == "profile-replace" and result is not None:
+                        raise ScannerError("The replacement was written, but the scanner did not confirm leaving "
+                                           f"programming mode. Recovery profile: {result['backup']}. {error}") from error
+                    raise
                 return {**result, "_scan_resumed": scanner.scan_resumed}
         except OSError as error:
             if error.errno in (errno.EAGAIN, errno.EBUSY):
@@ -95,6 +106,10 @@ class Radio:
             return scanner.site_quick_key(system, groups)
         if action == "export":
             return scanner.snapshot(firmware)
+        if action == "profile-export":
+            return capture(scanner, firmware)
+        if action in ("profile-preview", "profile-replace"):
+            return replacement(scanner, firmware, system, groups)
         if action == "rr-targets":
             return {"systems": targets(scanner)}
         if action == "rr-preview":
@@ -231,6 +246,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             length = 0
         max_length = 2 * 1024 * 1024 if self.path == "/api/rr-parse" else MAX_REQUEST
+        if self.path in PROFILE_UPLOADS:
+            max_length = PROFILE_REQUEST
         if not 0 < length <= max_length:
             self.respond_json(413, {"error": f"Request must be between 1 byte and {max_length // 1024} KiB."})
             return
@@ -245,7 +262,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict):
                 raise ValueError("Expected a JSON object.")
             result, headers = self.dispatch(data)
-        except (ValueError, csv.Error) as error:
+        except (ValueError, csv.Error, RecursionError) as error:
             self.respond_json(400, {"error": str(error)})
         except Busy as error:
             self.respond_json(409, {"error": str(error)})
@@ -298,6 +315,21 @@ class Handler(BaseHTTPRequestHandler):
             date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
             model = snapshot.get("model", MODEL).lower()
             return snapshot, {"Content-Disposition": f'attachment; filename="{model}-{date}.json"'}
+
+        if self.path == "/api/profile-export":
+            profile = radio.run("profile-export")
+            date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
+            filename = f"{profile['model'].lower()}-location-{date}.json"
+            return profile, {"Content-Disposition": f'attachment; filename="{filename}"'}
+        if self.path in PROFILE_UPLOADS:
+            profile = data.get("profile")
+            validate_profile(profile)
+            if self.path == "/api/profile-preview":
+                return radio.run("profile-preview", profile), {}
+            signature = data.get("signature")
+            if data.get("confirm") != CONFIRM or not isinstance(signature, str) or len(signature) != 64:
+                raise ValueError("Preview the location profile and confirm the replacement first.")
+            return radio.run("profile-replace", profile, signature), {}
 
         if self.path == "/api/rr-parse":
             parsers = {"sites": parse_sites, "talkgroups": parse_talkgroups}

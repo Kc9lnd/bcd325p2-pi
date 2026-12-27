@@ -1,0 +1,442 @@
+"""Export and replace the saved scan programming as a location profile."""
+from collections import Counter
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+
+from memory import (BAND_PLANS, CONTAINERS, ROWS, SYSTEMS, band_rows, containers,
+                    content_signature, copy_wire_fields, encode_band_row, get_rows,
+                    read_details, site_copy_fields, site_frequency_fields, system_summary)
+from scanner import (AUDIO, MODES, SUPPORTED_MODELS, ScannerError, apply_channel_options,
+                     display_mhz, frequency, name, read_channel_options)
+from trunk import TRN_FIELD_COUNT
+
+PROFILE_CONTAINERS = {**CONTAINERS, "DMR": {"sites": ("SIF", "dmr_frequency"), **CONTAINERS["DMR"]}}
+FORMAT = "uniden-location-profile"
+CONFIRM = "REPLACE SCAN SYSTEMS"
+BACKUP_DIR = Path.home() / ".uniden-programmer" / "backups"
+SIN_POSITIONS = (1, 2, 3, 4, 5, None, None, None, None, None, 16, 17,
+                 None, None, None, None, None, 22, 23, 24, 25)
+TRN_POSITIONS = (0, 1, 2, 3, None, None, 6, 7, 8, 9, *([None] * 10), 24, 25, 26, 27, 28)
+GIN_POSITIONS = (1, 2, 3, 10, 11, 12, 13)
+QUICK_KEYS = re.compile(r"[012]{10}")
+WIRE_FIELD = re.compile(r"[ -~]{0,32}")
+ID = re.compile(r"[0-9A-Fa-fIi*-]{1,12}")
+
+
+def project(reply, positions):
+    return [reply[i].strip() if i is not None else "" for i in positions]
+
+
+def system_fields(radio, reply):
+    fields = project(reply, SIN_POSITIONS)
+    if radio.model == "BCD325P2":
+        fields[11] = ""
+    return fields
+
+
+def frequency_fields(kind, index, reply):
+    fields = site_frequency_fields(kind, index, reply)
+    if kind == "scat_frequency":
+        fields[4:6] = reply[8:10]
+    return fields
+
+
+def row_fields(radio, kind, index, reply):
+    if kind.endswith("frequency"):
+        return frequency_fields(kind, index, reply)
+    command = ROWS[kind][0]
+    fields = list(copy_wire_fields(radio, command, reply).values())
+    if command == "CIN":
+        digital = read_channel_options(reply).get("digital_code")
+        if digital is not None:
+            apply_channel_options(fields, {"digital_code": digital})
+    return fields
+
+
+def group_keys(radio, index):
+    result, = radio.ask("QGL", index)
+    if not QUICK_KEYS.fullmatch(result):
+        raise ScannerError("QGL: the scanner returned invalid group quick key states.")
+    return result
+
+
+def search_lockouts(radio, index):
+    entries = set()
+    for _ in range(501):
+        value, = radio.ask("SLI", index)
+        if value == "-1":
+            return sorted(entries)
+        if value in entries or not ID.fullmatch(value):
+            break
+        entries.add(value)
+    raise ScannerError("SLI: the scanner returned an invalid or incomplete ID lockout list.")
+
+
+def check_roster(roster):
+    for index, record in roster:
+        if system_summary(index, record)["protected"]:
+            raise ScannerError(f"Cannot make a restorable profile for {record[1].strip()} "
+                               f"(system {index}, type {record[0]}). This system is protected or unsupported.")
+
+
+def capture(radio, firmware, roster=None):
+    if roster is None:
+        roster = radio.systems()
+    check_roster(roster)
+    payload = {
+        "format": FORMAT, "version": 1, "model": radio.model, "firmware": firmware,
+        "exported_utc": datetime.now(timezone.utc).isoformat(),
+        "quick_keys": radio.read_site_quick_key_pages(), "systems": [],
+    }
+    for index, record in roster:
+        kind = record[0]
+        entry = {"type": kind, "settings": system_fields(radio, record),
+                 "containers": {section: [] for section in PROFILE_CONTAINERS[kind]},
+                 "trunk": [], "group_keys": "0000000000", "search_lockouts": []}
+        if kind != "EDS":
+            entry["group_keys"] = group_keys(radio, index)
+        if kind not in ("CNV", "EDS"):
+            trunk = radio.ask("TRN", index, minimum=TRN_FIELD_COUNT)
+            entry["trunk"] = project(trunk, TRN_POSITIONS)
+            if any(bound not in ("", "-1", "0") for bound in trunk[22:24]):
+                entry["search_lockouts"] = search_lockouts(radio, index)
+        for section, items in entry["containers"].items():
+            if kind == "DMR" and section == "sites":
+                items_on_radio = ((key, data, "dmr_frequency") for key, data
+                                  in radio.chain("SIF", *record[13:15], 11, 15))
+            else:
+                items_on_radio = containers(radio, index, record, section)
+            for key, data, row_kind in items_on_radio:
+                if section == "sites" and data[12] != str(index):
+                    raise ScannerError("A site has a different parent than the selected system.")
+                settings = site_copy_fields(data) if section == "sites" else project(data, GIN_POSITIONS)
+                item = {"settings": settings, "rows": [
+                    row_fields(radio, row_kind, row_index, reply)
+                    for row_index, reply in get_rows(radio, index, key, data, row_kind)
+                ]}
+                if section == "sites":
+                    item["band"] = []
+                    if kind == "P25S" or (kind == "MOT" and read_details("SIF", data).get("motorola_band") == "CUSTOM"):
+                        command, count, keys = BAND_PLANS[kind]
+                        item["band"] = band_rows(radio, command, key, count, keys)
+                items.append(item)
+        payload["systems"].append(entry)
+    profile = {**payload, "checksum": content_signature(payload)}
+    try:
+        validate_profile(profile)
+    except ValueError as error:
+        raise ScannerError(f"Cannot make a restorable location profile. {error}") from error
+    return profile
+
+
+def exact_fields(value, keys, label):
+    if not isinstance(value, dict) or value.keys() != set(keys):
+        raise ValueError(f"Invalid {label} in the location profile.")
+
+
+def bounded_list(value, maximum, label):
+    if not isinstance(value, list) or len(value) > maximum:
+        raise ValueError(f"Invalid {label}. The location profile allows up to {maximum}.")
+    return value
+
+
+def wire_fields(value, size, label, reserved=()):
+    bounded_list(value, size, label)
+    if (len(value) != size or any(not isinstance(field, str) or not WIRE_FIELD.fullmatch(field) or "," in field
+                                  for field in value) or any(value[i] for i in reserved)):
+        raise ValueError(f"Invalid {label} fields in the location profile.")
+    return value
+
+
+def quick_key_states(value, keys, label):
+    if not isinstance(value, str) or not QUICK_KEYS.fullmatch(value):
+        raise ValueError(f"Invalid {label} states in the location profile.")
+    if {str((i + 1) % 10) for i, state in enumerate(value) if state != "0"} != keys:
+        raise ValueError(f"{label} states disagree with the saved assignments.")
+
+
+def assigned_key(raw, maximum):
+    if raw in ("", "."):
+        return None
+    if not re.fullmatch(r"[0-9]{1,2}", raw) or int(raw) > maximum:
+        raise ValueError("Invalid quick key assignment in the location profile.")
+    return int(raw)
+
+
+def band_arguments(kind, site):
+    values = site["band"]
+    needs_band = kind == "P25S" or (kind == "MOT" and site["settings"][15] == "CUSTOM")
+    if not needs_band:
+        if values != []:
+            raise ValueError("Unexpected band plan in the location profile.")
+        return []
+    command, count, keys = BAND_PLANS[kind]
+    bounded_list(values, count, "band plan")
+    if len(values) != count:
+        raise ValueError("Incomplete band plan in the location profile.")
+    args = []
+    for row in values:
+        exact_fields(row, keys, "band plan row")
+        if any(type(value) not in (int, str) or
+               not re.fullmatch(r"-?[0-9]{1,5}(?:\.[0-9]{1,8})?", str(value)) for value in row.values()):
+            raise ValueError("Invalid band plan value in the location profile.")
+        if all(float(value) == 0 for value in row.values()):
+            args.extend([""] * len(keys))
+        else:
+            args.extend(encode_band_row(row, command, keys)[0])
+    return args
+
+
+def validate_rows(rows, kind):
+    for row in bounded_list(rows, 25000, "entries in a group or site"):
+        if kind.endswith("frequency"):
+            fields = wire_fields(row, 8, "frequency", (3, 6))
+            if fields[2] not in ("0", "1"):
+                raise ValueError("Invalid frequency lockout in the location profile.")
+            if kind in ("dmr_frequency", "edacs_frequency", "ltr_frequency"):
+                lcn_min, lcn_max = {"dmr_frequency": (0, 4094), "edacs_frequency": (1, 30),
+                                    "ltr_frequency": (1, 20)}[kind]
+                if not re.fullmatch(r"[0-9]{1,4}", fields[1]) or not lcn_min <= int(fields[1]) <= lcn_max:
+                    raise ValueError("Invalid frequency LCN in the location profile.")
+            if kind == "dmr_frequency" and fields[7] not in {"SRCH", *(str(i) for i in range(16))}:
+                raise ValueError("Invalid DMR color code in the location profile.")
+            code = fields[0]
+        elif kind == "channel":
+            fields = wire_fields(row, 17, "channel")
+            name(fields[0])
+            if fields[2] not in MODES or fields[11] not in AUDIO.values():
+                raise ValueError("Invalid conventional channel modulation or audio type.")
+            code = fields[1]
+        else:
+            bounded_list(row, 13, "talkgroup")
+            if len(row) not in (12, 13):
+                raise ValueError("Incomplete talkgroup in the location profile.")
+            fields = wire_fields(row, len(row), "talkgroup")
+            name(fields[0])
+            if not ID.fullmatch(fields[1]):
+                raise ValueError("Invalid talkgroup ID in the location profile.")
+            continue
+        if not re.fullmatch(r"[0-9]{8}", code):
+            raise ValueError("Invalid frequency in the location profile.")
+        frequency(display_mhz(code))
+
+
+def validate_profile(profile):
+    if (not isinstance(profile, dict) or profile.get("format") != FORMAT
+            or type(profile.get("version")) is not int or profile["version"] != 1):
+        raise ValueError("Choose a JSON file saved with Download location profile.")
+    exact_fields(profile, ("format", "version", "model", "firmware", "exported_utc", "quick_keys",
+                           "systems", "checksum"), "file")
+    if profile["model"] not in SUPPORTED_MODELS:
+        raise ValueError("The profile is for an unsupported scanner model.")
+    payload = {key: value for key, value in profile.items() if key != "checksum"}
+    if profile["checksum"] != content_signature(payload):
+        raise ValueError("The location profile changed or is damaged. Choose an intact profile file.")
+    counts = Counter()
+    assigned = set()
+    for system in bounded_list(profile["systems"], 500, "systems"):
+        exact_fields(system, ("type", "settings", "trunk", "containers", "group_keys", "search_lockouts"), "system")
+        kind = system["type"]
+        if not isinstance(kind, str) or kind not in CONTAINERS:
+            raise ValueError("Unsupported system type in the location profile.")
+        fields = wire_fields(system["settings"], len(SIN_POSITIONS), "system",
+                             [i for i, p in enumerate(SIN_POSITIONS)
+                              if p is None or (p == 17 and profile["model"] == "BCD325P2")])
+        name(fields[0])
+        key = assigned_key(fields[1], 99)
+        if key is not None:
+            assigned.add(key)
+        if kind in ("CNV", "EDS"):
+            if system["trunk"] != [] or system["search_lockouts"] != []:
+                raise ValueError("Unexpected trunk settings in the location profile.")
+        else:
+            wire_fields(system["trunk"], len(TRN_POSITIONS), "trunk",
+                        [i for i, position in enumerate(TRN_POSITIONS) if position is None])
+            lockouts = bounded_list(system["search_lockouts"], 500, "search ID lockouts")
+            if any(not isinstance(entry, str) or not ID.fullmatch(entry) for entry in lockouts):
+                raise ValueError("Invalid search ID lockout in the location profile.")
+        exact_fields(system["containers"], PROFILE_CONTAINERS[kind], "system groups and sites")
+        group_assignments = set()
+        for section, items in system["containers"].items():
+            sites = section == "sites"
+            limit = 1 if kind == "EDS" else 256 if sites else 20
+            bounded_list(items, limit, section)
+            if kind == "EDS" and len(items) != 1:
+                raise ValueError("An EDACS SCAT profile must have its built-in site.")
+            row_kind = PROFILE_CONTAINERS[kind][section][1]
+            num_rows = 0
+            for item in items:
+                exact_fields(item, ("settings", "rows", "band") if sites else ("settings", "rows"), section)
+                settings = wire_fields(item["settings"], 19 if sites else 7, section,
+                                       (7, 8, 14, 18) if sites else ())
+                if kind != "EDS":
+                    name(settings[0])
+                key = assigned_key(settings[1], 99 if sites else 9)
+                if key is not None:
+                    (assigned if sites else group_assignments).add(key if sites else str(key))
+                if sites:
+                    band_arguments(kind, item)
+                validate_rows(item["rows"], row_kind)
+                num_rows += len(item["rows"])
+            if num_rows > (500 if section == "talkgroups" else 1000):
+                raise ValueError(f"A system exceeds its capacity for {section}.")
+            counts[section] += len(items) if sites else num_rows
+            if sites:
+                counts["frequencies"] += num_rows
+        quick_key_states(system["group_keys"], group_assignments, "Group quick key")
+        counts["systems"] += 1
+    pages = bounded_list(profile["quick_keys"], 10, "system and site quick key pages")
+    if len(pages) != 10:
+        raise ValueError("Incomplete system and site quick key states.")
+    for page, states in enumerate(pages):
+        quick_key_states(states, {str(key % 10) for key in assigned if key // 10 == page}, "System and site quick key")
+    if counts["sites"] > 1000 or sum(counts[key] for key in ("frequencies", "channels", "talkgroups")) > 25000:
+        raise ValueError("The profile exceeds the scanner's total memory capacity.")
+    return {key: counts[key] for key in ("systems", "sites", "frequencies", "channels", "talkgroups")}
+
+
+def compare_fields(command, index, expected, actual):
+    if len(expected) != len(actual) or any(value and value != saved for value, saved in zip(expected, actual)):
+        raise ScannerError(f"{command}: record {index} did not confirm its saved settings.")
+
+
+def write_system(radio, system):
+    kind = system["type"]
+    index = radio.allocate("CSY", kind, 0)
+    settings = system["settings"]
+    radio.set("SIN", index, *settings)
+    record = radio.ask("SIN", index, minimum=27)
+    if record[0] != kind or record[26] != "0":
+        raise ScannerError(f"SIN: the scanner did not confirm the type for {settings[0]}.")
+    compare_fields("SIN", index, settings, system_fields(radio, record))
+    if system["trunk"]:
+        radio.set("TRN", index, *system["trunk"])
+        compare_fields("TRN", index, system["trunk"],
+                       project(radio.ask("TRN", index, minimum=TRN_FIELD_COUNT), TRN_POSITIONS))
+    for section, items in system["containers"].items():
+        command, row_kind = PROFILE_CONTAINERS[kind][section]
+        for item in items:
+            values = item["settings"]
+            if kind == "EDS":
+                head, tail = record[13:15]
+                if head != tail or not re.fullmatch(r"[1-9][0-9]*", head):
+                    raise ScannerError("The scanner did not report the EDACS SCAT built-in site.")
+                key = head
+            elif command == "SIF":
+                key = radio.allocate("AST", index, "")
+            else:
+                key = radio.allocate("AGC" if section == "channels" else "AGT", index)
+            radio.set(command, key, *values)
+            if command == "SIF":
+                reply = radio.ask("SIF", key, minimum=25)
+                actual, owner = site_copy_fields(reply), reply[12]
+            else:
+                reply = radio.ask("GIN", key, minimum=14)
+                actual, owner = project(reply, GIN_POSITIONS), reply[6]
+            if owner != str(index):
+                raise ScannerError(f"{command}: record {key} belongs to a different system.")
+            compare_fields(command, key, values, actual)
+            if command == "SIF":
+                args = band_arguments(kind, item)
+                if any(value != "" for value in args):
+                    band_command, count, keys = BAND_PLANS[kind]
+                    radio.set(band_command, key, *args)
+                    if band_rows(radio, band_command, key, count, keys) != item["band"]:
+                        raise ScannerError(f"{band_command}: site {key} did not confirm its band plan.")
+            row_command, allocate, _, minimum, parent, group = ROWS[row_kind]
+            for row in item["rows"]:
+                row_index = radio.allocate(allocate, key)
+                radio.set(row_command, row_index, *row)
+                reply = radio.ask(row_command, row_index, minimum=minimum)
+                if reply[parent] != str(index) or reply[group] != str(key):
+                    raise ScannerError(f"{row_command}: record {row_index} belongs to a different system or group.")
+                compare_fields(row_command, row_index, row, row_fields(radio, row_kind, row_index, reply))
+    for entry in system["search_lockouts"]:
+        radio.set("LOI", index, entry)
+    if system["search_lockouts"] and search_lockouts(radio, index) != sorted(system["search_lockouts"]):
+        raise ScannerError(f"SLI: system {index} did not confirm its search ID lockouts.")
+    states = system["group_keys"]
+    if kind != "EDS" and group_keys(radio, index) != states:
+        radio.set("QGL", index, states)
+        if group_keys(radio, index) != states:
+            raise ScannerError(f"QGL: system {index} did not confirm its group quick keys.")
+    return int(index)
+
+
+def save_backup(profile):
+    BACKUP_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=BACKUP_DIR,
+                            prefix=f"{profile['model'].lower()}-before-{stamp}-",
+                            suffix=".json", delete=False) as backup:
+        json.dump(profile, backup, ensure_ascii=True, separators=(",", ":"))
+        backup.flush()
+        os.fsync(backup.fileno())
+    if hasattr(os, "O_DIRECTORY"):
+        directory = os.open(BACKUP_DIR, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    return backup.name
+
+
+def replacement(radio, firmware, profile, confirmed=None):
+    counts = validate_profile(profile)
+    if profile["model"] != radio.model:
+        raise ValueError(f"This file is for {profile['model']}. The connected scanner is {radio.model}.")
+    roster = radio.systems()
+    check_roster(roster)
+    plan = {
+        "signature": content_signature([profile["checksum"], radio.model, firmware, roster]),
+        "model": radio.model,
+        "current": [{"name": record[1].strip(), "type": SYSTEMS[record[0]], "index": index}
+                    for index, record in roster],
+        "incoming": [{"name": system["settings"][0], "type": SYSTEMS[system["type"]]}
+                     for system in profile["systems"]],
+        "counts": counts,
+    }
+    if confirmed is None:
+        return plan
+    if not isinstance(confirmed, str) or confirmed != plan["signature"]:
+        raise ScannerError("The profile or scanner system list changed. Preview the replacement again.")
+    backup = save_backup(capture(radio, firmware, roster))
+    incoming_dmr = {system["type"] for system in profile["systems"]} & {"DMR", "TRBO"}
+    existing_types = {record[0] for _, record in roster}
+    if incoming_dmr and not existing_types.intersection({"DMR", "TRBO"}):
+        # Verify that DMR creation is available before removing any original system.
+        try:
+            probe = radio.allocate("CSY", sorted(incoming_dmr)[0], 0)
+            radio.set("DSY", probe)
+            if [(key, row[:2]) for key, row in radio.systems()] != [(key, row[:2]) for key, row in roster]:
+                raise ScannerError("The scanner system list did not match after the DMR check.")
+        except (ScannerError, OSError) as error:
+            raise ScannerError(f"Stopped before deleting original systems. Check the DMR upgrade "
+                               f"and available memory. Recovery profile: {backup}. {error}") from error
+    written = 0
+    try:
+        for index, _ in roster:
+            radio.set("DSY", index)
+        if radio.systems():
+            raise ScannerError("The scanner still lists systems after deletion.")
+        expected = {}
+        for system in profile["systems"]:
+            index = write_system(radio, system)
+            expected[index] = (system["type"], system["settings"][0])
+            written += 1
+        if {index: (record[0], record[1].strip()) for index, record in radio.systems()} != expected:
+            raise ScannerError("The scanner system list did not match the imported profile.")
+        pages = profile["quick_keys"]
+        if radio.read_site_quick_key_pages() != pages:
+            radio.set("QSL", *pages)
+            if radio.read_site_quick_key_pages() != pages:
+                raise ScannerError("QSL: the scanner did not confirm the system and site quick keys.")
+    except (ScannerError, OSError, ValueError) as error:
+        raise ScannerError(f"Replacement stopped after verifying {written} of {counts['systems']} new systems. "
+                           f"Scanner memory may be incomplete. The recovery profile is on the host at {backup}. "
+                           f"{error}") from error
+    return {"counts": counts, "backup": backup}

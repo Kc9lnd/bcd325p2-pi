@@ -1,0 +1,111 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+
+import profiles
+from scanner import ScannerError
+
+
+FIRMWARE = "Version 1.11.07"
+
+
+def conventional_record(label, group="-1"):
+    return ["CNV", label, ".", "0", "0", "2", *([""] * 5), "-1", "-1", group, group, "1",
+            ".", *([""] * 5), "NONE", "0", "0", "400", "0", ""]
+
+
+class ProfileTests(unittest.TestCase):
+    def setUp(self):
+        self.backups = TemporaryDirectory()
+        self.addCleanup(self.backups.cleanup)
+        backup_dir = patch.object(profiles, "BACKUP_DIR", Path(self.backups.name))
+        backup_dir.start()
+        self.addCleanup(backup_dir.stop)
+        self.radio = Mock(model="BCD325P2")
+        self.radio.systems.return_value = [(10, conventional_record("Previous", "11"))]
+        self.pages = ["0000000000"] * 10
+        self.radio.read_site_quick_key_pages.return_value = self.pages
+        group = ["C", "Weather", ".", "0", "-1", "-1", "10", "12", "12", "1",
+                 "00000000N", "000000000W", "20", "0"]
+        channel = ["Local Weather", "01625500", "FM", "0", "0", "0", "0", "0", "0", "0",
+                   "-1", "-1", "10", "11", "", "1", "", "NONE", "OFF", "0", "0"]
+        self.radio.chain.side_effect = lambda command, *_: {
+            "GIN": [(11, group)], "CIN": [(12, channel)],
+        }[command]
+        self.radio.ask.return_value = ["0000000000"]
+        self.original = profiles.capture(self.radio, FIRMWARE)
+        self.incoming = json.loads(json.dumps(self.original))
+        self.incoming["systems"][0]["settings"][0] = "New Location"
+        self.incoming["checksum"] = profiles.content_signature(
+            {key: value for key, value in self.incoming.items() if key != "checksum"})
+
+    def preview(self):
+        return profiles.replacement(self.radio, FIRMWARE, self.incoming)
+
+    def test_round_trip_with_backup_before_deletion_and_channel_verification(self):
+        plan = self.preview()
+        self.assertEqual(plan["counts"]["channels"], 1)
+        self.radio.set.assert_not_called()
+        original_roster = self.radio.systems.return_value
+        new_record = conventional_record("New Location", "21")
+        self.radio.systems.side_effect = [original_roster, [], [(20, new_record)]]
+        self.radio.allocate.side_effect = ["20", "21", "22"]
+        group = ["C", "Weather", ".", "0", "-1", "-1", "20", "22", "22", "1",
+                 "00000000N", "000000000W", "20", "0"]
+        channel = ["Local Weather", "01625500", "FM", "0", "0", "0", "0", "0", "0", "0",
+                   "-1", "-1", "20", "21", "", "1", "", "NONE", "OFF", "0", "0"]
+        self.radio.ask.side_effect = lambda command, *args, **kwargs: {
+            "SIN": new_record, "QGL": ["0000000000"], "GIN": group, "CIN": channel,
+        }[command]
+
+        def check_backup(command, *args):
+            if command == "DSY":
+                path, = Path(self.backups.name).glob("*.json")
+                saved = json.loads(path.read_text())
+                self.assertEqual(saved["systems"], self.original["systems"])
+                self.assertEqual(profiles.validate_profile(saved)["channels"], 1)
+
+        self.radio.set.side_effect = check_backup
+        result = profiles.replacement(self.radio, FIRMWARE, self.incoming, plan["signature"])
+        self.assertEqual(result["counts"]["systems"], 1)
+        self.assertTrue(Path(result["backup"]).is_file())
+        self.radio.set.assert_any_call("DSY", 10)
+        self.radio.set.assert_any_call("CIN", "22", *self.incoming["systems"][0]["containers"]["channels"][0]["rows"][0])
+
+    def test_preview_stale_or_backup_fails_before_deletion(self):
+        plan = self.preview()
+        old = self.radio.systems.return_value
+        self.radio.systems.return_value = [(10, conventional_record("Changed"))]
+        with self.assertRaisesRegex(ScannerError, "Preview"):
+            profiles.replacement(self.radio, FIRMWARE, self.incoming, plan["signature"])
+        self.radio.systems.return_value = old
+        with patch.object(profiles, "save_backup", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                profiles.replacement(self.radio, FIRMWARE, self.incoming, plan["signature"])
+        self.radio.set.assert_not_called()
+
+    def test_write_failure_keeps_recovery_file(self):
+        plan = self.preview()
+        self.radio.set.side_effect = ScannerError("USB disconnected")
+        with self.assertRaisesRegex(ScannerError, r"verified|verifying 0.*recovery profile") as raised:
+            profiles.replacement(self.radio, FIRMWARE, self.incoming, plan["signature"])
+        backup, = Path(self.backups.name).glob("*.json")
+        self.assertIn(str(backup), str(raised.exception))
+        self.radio.allocate.assert_not_called()
+
+    def test_wrong_format_checksum_or_target(self):
+        with self.assertRaisesRegex(ValueError, "Download location profile"):
+            profiles.validate_profile({"format_version": 2})
+        self.radio.model = "BCD996P2"
+        with self.assertRaisesRegex(ValueError, "connected scanner is BCD996P2"):
+            self.preview()
+        self.incoming["systems"][0]["settings"][0] = "Changed"
+        with self.assertRaisesRegex(ValueError, "changed or is damaged"):
+            self.preview()
+        self.radio.set.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
