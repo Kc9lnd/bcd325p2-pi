@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.13.2</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.13.3</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
     </header>
@@ -411,8 +411,9 @@
       </form>
 
       <div id="mem-key-usage" hidden>
-        <h4>Quick keys in use</h4>
+        <h4 id="mem-key-usage-scope">Quick keys in use</h4>
         <p id="mem-key-usage-status" class="feedback" role="status"></p>
+        <p id="mem-selected-key-usage" class="feedback" role="status" hidden></p>
         <button type="button" id="mem-read-key-usage">Refresh assignments</button>
         <details id="mem-key-usage-list" hidden>
           <summary>See saved assignments by key</summary>

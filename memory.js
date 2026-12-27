@@ -202,16 +202,30 @@ function memBulkSiteRows() {
   return Array.from(memBulkKeyRows.rows);
 }
 
+function memGroupKeySelection() {
+  const selection = memDraft?.selection;
+  return ["channels", "talkgroups"].includes(selection?.section) ? selection : null;
+}
+
+function memKeyOwnerLabel(owner) {
+  if (owner.group != null) return `${owner.group_name} (group ${owner.group})`;
+  if (owner.site != null) return `${owner.system_name} / ${owner.site_name} (site ${owner.site})`;
+  return `${owner.system_name} (system ${owner.system})`;
+}
+
 function memShowKeyUsage(slot) {
   element(slot).append(memKeyUsagePanel);
   memKeyUsagePanel.hidden = false;
   element("mem-key-usage-list").hidden = true;
   element("mem-key-usage-list").open = false;
+  const scope = element("mem-key-usage-scope");
+  scope.textContent = memGroupKeySelection()
+    ? `Group quick keys in ${memView.system.name}`
+    : "System and site quick keys";
   memReadKeyUsage();
 }
 
 function memUpdateKeyOptions() {
-  if (!memKeyUsage) return;
   const rows = memBulkKeys.hidden ? [] : memBulkSiteRows();
   const draft = new Map(rows.map(row => [row, row.querySelector("select").value])
     .filter(([row, key]) => key !== row.dataset.current)
@@ -221,32 +235,69 @@ function memUpdateKeyOptions() {
     if (!byKey.has(key)) byKey.set(key, []);
     byKey.get(key).push(owner);
   }
-  for (const owner of memKeyUsage.assignments) {
+  for (const owner of memKeyUsage?.assignments ?? []) {
     if (!draft.has(owner.site)) add(owner.key, owner);
   }
   for (const [site, key] of draft) add(key, {site});
 
-  function labelOptions(field, site) {
+  function labelOptions(field, isCurrent, currentLabel) {
     for (const option of field.options) {
       if (option.value === "none") continue;
       const owners = byKey.get(option.value) ?? [];
-      const others = owners.filter(owner => site === undefined || owner.site !== site);
+      const others = owners.filter(owner => !isCurrent(owner));
       const label = others.length ? `In use (${others.length})`
-        : owners.length ? "This site" : memKeyUsage.complete ? "Free" : "Unknown";
+        : owners.length ? currentLabel : memKeyUsage?.complete ? "Free" : "Unknown";
       option.textContent = `${option.value} · ${label}`;
     }
   }
+  const selectedUsage = element("mem-selected-key-usage");
+  selectedUsage.hidden = true;
   if (rows.length) {
-    labelOptions(element("mem-common-site-key"));
-    for (const row of rows) labelOptions(row.querySelector("select"), Number(row.dataset.index));
-  } else {
-    labelOptions(element("mem-field-quick_key"), memDraft.selection.container);
+    labelOptions(element("mem-common-site-key"), () => false);
+    for (const row of rows) {
+      labelOptions(row.querySelector("select"), owner => owner.site === Number(row.dataset.index), "This site");
+    }
+    return;
   }
+  const field = element("mem-field-quick_key");
+  if (!field || !memDraft) return;
+  const {system, section, container} = memDraft.selection;
+  const isGroup = Boolean(memGroupKeySelection());
+  const isCurrent = owner => owner.system === system && (
+    isGroup ? owner.group === container : section === "sites" ? owner.site === container : owner.site === null
+  );
+  labelOptions(field, isCurrent, isGroup ? "This group" : section === "sites" ? "This site" : "This system");
+  if (!memKeyUsage || field.value === "none") return;
+  const owners = byKey.get(field.value) ?? [];
+  const others = owners.filter(owner => !isCurrent(owner));
+  const partial = memKeyUsage.complete ? "" : " Some assignments could not be read.";
+  selectedUsage.textContent = others.length
+    ? `Key ${field.value} is already assigned to ${others.map(memKeyOwnerLabel).join(", ")}.${partial}`
+    : owners.length ? `Key ${field.value} is your current assignment.${partial}`
+    : memKeyUsage.complete ? `Key ${field.value} is free.` : `Key ${field.value} could not be verified.`;
+  selectedUsage.hidden = false;
 }
 
 function memReadKeyUsage() {
+  if (operationActive) return;
+  memKeyUsage = null;
+  memUpdateKeyOptions();
+  element("mem-key-usage-list").hidden = true;
   run(memKeyUsageStatus, "Reading quick key assignments from the scanner…", async () => {
-    memKeyUsage = await (await request("quick-key-usage")).json();
+    const selection = memGroupKeySelection();
+    if (selection) {
+      const {system, containers} = await (await request("memory", {
+        selection: {system: selection.system, section: selection.section},
+      })).json();
+      memKeyUsage = {
+        complete: containers.every(group => group.quick_key_setting != null),
+        assignments: containers.filter(group => group.quick_key_setting != null && group.quick_key_setting !== "none")
+          .map(group => ({key: group.quick_key_setting, system: system.index,
+            group: group.index, group_name: group.name})),
+      };
+    } else {
+      memKeyUsage = await (await request("quick-key-usage")).json();
+    }
     const saved = new Map();
     for (const owner of memKeyUsage.assignments) {
       if (!saved.has(owner.key)) saved.set(owner.key, []);
@@ -255,17 +306,14 @@ function memReadKeyUsage() {
     const sorted = Array.from(saved).sort(([a], [b]) => Number(a) - Number(b));
     const list = sorted.map(([key, owners]) => {
       const item = document.createElement("li");
-      const names = owners.map(owner => owner.site === null
-        ? `${owner.system_name} (system ${owner.system})`
-        : `${owner.system_name} / ${owner.site_name} (site ${owner.site})`);
-      item.textContent = `${key} · ${names.join("; ")}`;
+      item.textContent = `${key} · ${owners.map(memKeyOwnerLabel).join(", ")}`;
       return item;
     });
     element("mem-key-assignments").replaceChildren(...list);
     element("mem-key-usage-list").hidden = !list.length;
     memUpdateKeyOptions();
     const used = sorted.map(([key]) => key).join(", ");
-    const summary = used ? `Assigned on the scanner: ${used}.`
+    const summary = used ? `Assigned keys: ${used}.`
       : memKeyUsage.complete ? "No quick keys are assigned." : "No assigned keys could be verified.";
     const availability = memKeyUsage.complete ? " Choose a key marked Free to avoid overlap."
       : " Some assignments could not be read. Unverified keys are marked Unknown.";
@@ -645,7 +693,13 @@ function memOpenEditor(operation, title, values) {
     || operation.selection.section !== "sites" || !Object.hasOwn(values, "quick_key");
   element("mem-site-editor-help").hidden = operation.action !== "save-details" || operation.selection.section !== "sites";
   memEditor.hidden = false;
-  if (!element("mem-key-via-menu").hidden) memShowKeyUsage("mem-single-key-usage");
+  if (operation.action === "save-details" && Object.hasOwn(values, "quick_key")) {
+    element("mem-field-quick_key").addEventListener("change", () => {
+      memClearPreview();
+      memUpdateKeyOptions();
+    });
+    memShowKeyUsage("mem-single-key-usage");
+  }
   memFields.querySelector("input, select")?.focus();
 }
 
@@ -696,19 +750,18 @@ element("mem-band-plan").addEventListener("click", () => {
   });
 });
 
-function memEditDetails(level) {
+async function memEditDetails(level) {
+  if (operationActive) return;
   const selection = memSelection(level);
-  if (level !== "system" || memView.system.details) {
-    const current = level === "system" ? memView.system : memView.container;
-    memOpenEditor({action: "save-details", selection}, `Edit settings for ${current.name}`, current.details);
-    return;
+  let current = level === "system" ? memView.system : memView.container;
+  if (level === "system" && !current.details) {
+    await run(memStatus, "Reading current system settings…", async () => {
+      const {system} = await (await request("memory", {selection})).json();
+      memView.system = current = system;
+      showStatus(memStatus, "Review the system settings below.");
+    });
   }
-  run(memStatus, "Reading current system settings…", async () => {
-    const {system} = await (await request("memory", {selection})).json();
-    memView.system = system;
-    memOpenEditor({action: "save-details", selection}, `Edit settings for ${system.name}`, system.details);
-    showStatus(memStatus, "Review the system settings below.");
-  });
+  if (current.details) memOpenEditor({action: "save-details", selection}, `Edit settings for ${current.name}`, current.details);
 }
 
 const guidePanel = element("site-key-guide");

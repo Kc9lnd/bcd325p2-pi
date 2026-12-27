@@ -314,7 +314,7 @@ Under **Manage scanner memory**, select a saved system to edit the options its r
 
 Use **Read memory usage** to see the radio's memory percentage and its scanner-wide channel, system, and site counts. **Refresh memory usage** updates those totals after you change the scanner's programming.
 
-When you open **Edit site settings** or **Edit site quick keys**, the editor automatically lists the quick keys already assigned across systems. Choose a key marked **Free** to avoid overlap. Use **See saved assignments by key** to see which systems and sites use each key. You can still assign the same key to multiple sites when you want them to toggle together.
+When you edit a system, site, or group quick key, the dropdown marks keys as **Free**, **In use**, or **Unknown**, and the editor shows who uses the selected key. System and site assignments are checked together. For a channel or talkgroup group, assignments are checked within its parent system. Use **See saved assignments by key** for the full list. You can still share a key intentionally.
 
 | System type | Browser editing |
 | --- | --- |
