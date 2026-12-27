@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.0</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.1</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -421,6 +421,12 @@
         <label>Destination system <select id="mem-copy-groups-system" required></select></label>
         <label id="mem-copy-new-system-field" hidden>New system name
           <input id="mem-copy-new-system" type="text" maxlength="16" required disabled>
+        </label>
+        <label id="mem-copy-site-key-field" hidden>Quick key for copied sites
+          <select id="mem-copy-site-key" disabled>
+            <option value="">Keep each site's current quick key</option>
+            <option value="none">None</option>
+          </select>
         </label>
         <div class="table-scroll" tabindex="0" id="mem-copy-groups-table" aria-label="Source talkgroup groups">
           <table>

@@ -32,11 +32,15 @@ let memKnownSystems = [];
 const memCopyGroups = element("mem-copy-groups");
 const memCopyGroupsSystem = element("mem-copy-groups-system");
 const memCopyNewSystem = element("mem-copy-new-system");
+const memCopySiteKey = element("mem-copy-site-key");
+for (let key = 0; key < 100; key++) memCopySiteKey.add(new Option(String(key), String(key)));
 
 function memSyncNewCopySystem() {
   const create = memCopyGroupsSystem.value === "new";
   element("mem-copy-new-system-field").hidden = !create;
   memCopyNewSystem.disabled = !create;
+  element("mem-copy-site-key-field").hidden = !create;
+  memCopySiteKey.disabled = !create;
 }
 const memCopyGroupsRows = element("mem-copy-groups-rows");
 const memCopyGroupsAll = element("mem-copy-groups-all");
@@ -511,6 +515,7 @@ function memOpenBulkCopy(section) {
       [...(sites ? [new Option("Create a new system", "new")] : []),
         ...choices.map(system => new Option(memSystemLabel(system), system.index))]);
     memCopyNewSystem.value = "";
+    memCopySiteKey.value = "";
     memSyncNewCopySystem();
     const rows = document.createDocumentFragment();
     for (const group of containers) {
@@ -555,6 +560,7 @@ memCopyGroupsSystem.addEventListener("change", () => {
   memClearPreview();
 });
 memCopyNewSystem.addEventListener("input", memClearPreview);
+memCopySiteKey.addEventListener("change", memClearPreview);
 element("mem-copy-groups-cancel").addEventListener("click", memCloseEditor);
 
 memCopyGroups.addEventListener("submit", event => {
@@ -567,7 +573,9 @@ memCopyGroups.addEventListener("submit", event => {
     return;
   }
   const destination = memCopyGroupsSystem.value === "new"
-    ? {new_system: memCopyNewSystem.value.trim()} : {system: Number(memCopyGroupsSystem.value)};
+    ? {new_system: memCopyNewSystem.value.trim(),
+      ...(memCopySiteKey.value ? {site_quick_key: memCopySiteKey.value} : {})}
+    : {system: Number(memCopyGroupsSystem.value)};
   memRequestPreview({action: `copy-${section}`, selection: memSelection("system"),
     values: {...destination, [section]: keys}});
 });

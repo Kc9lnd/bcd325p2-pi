@@ -278,6 +278,36 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(radio.allocate.call_args_list, [call("CSY", "TRBO", 0), call("AST", "10", "")])
         self.assertEqual(radio.set.call_args_list[1].args[:3], ("TRN", "10", 1))
 
+    def test_copy_new_system_applies_shared_quick_key_to_preview_and_write(self):
+        source = system_record("TRBO", "Source")
+        site = site_reply(channel="0").split(",")[1:]
+        site[2] = "10"
+        for choice, wire in [("0", "0"), ("none", ".")]:
+            with self.subTest(choice=choice):
+                radio = Mock(spec=Scanner)
+                radio.systems.return_value = [(1, source)]
+                radio.chain.side_effect = lambda command, start, *_: [(2, site)] if start == "2" else []
+                radio.ask.return_value = ["0", "1", "1", "0"]
+                values = {"sites": [2], "new_system": "New DMR", "site_quick_key": choice}
+                request = {"action": "copy-sites", "selection": {"system": 1}, "values": values}
+                operation = validate_operation(request)
+                plan = prepare_operation(radio, operation)
+                self.assertEqual(plan["sites"][0]["settings"]["quick_key"], choice)
+                with self.assertRaisesRegex(ValueError, "0 to 99"):
+                    validate_operation({**request, "values": {**values, "site_quick_key": "100"}})
+                with self.assertRaisesRegex(ValueError, "Create a new system"):
+                    validate_operation({**request, "values": {"sites": [2], "system": 3, "site_quick_key": choice}})
+                saved_site = site.copy()
+                saved_site[2], saved_site[4], saved_site[12] = wire, "1", "10"
+                radio.allocate.side_effect = ["10", "11"]
+                radio.ask.side_effect = [
+                    ["0", "1", "1", "0"], ["TRBO", "New DMR"], ["1", *([""] * 28)],
+                    saved_site, ["", "North", wire, "0", "0"],
+                ]
+                apply_operation(radio, operation, plan)
+                self.assertEqual(radio.set.call_args_list[2].args[:4], ("SIF", "11", "North", wire))
+                self.assertEqual(site[2], "10")
+
     def test_copy_p25_site_writes_band_plan_before_unlocking(self):
         radio = Mock(spec=Scanner)
         radio.allocate.return_value = "12"

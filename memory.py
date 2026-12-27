@@ -473,7 +473,8 @@ def validate_operation(data):
             raise ValueError("Choose a source system")
         values = data.get("values")
         section = "sites" if result["action"] == "copy-sites" else "groups"
-        fields(values, "Copy selection", (section,), ("system", "new_system") if section == "sites" else ("system",))
+        destination_fields = ("system", "new_system", "site_quick_key") if section == "sites" else ("system",)
+        fields(values, "Copy selection", (section,), destination_fields)
         if ("system" in values) == ("new_system" in values):
             raise ValueError("Choose an existing destination or enter a new system name")
         keys = [memory_index(key) for key in entries(values[section], f"{section.capitalize()} to copy",
@@ -482,6 +483,10 @@ def validate_operation(data):
             raise ValueError("Select each item only once")
         destination = ({"new_system": checked_name(values["new_system"])} if "new_system" in values
                        else {"system": memory_index(values["system"])})
+        if "site_quick_key" in values:
+            if "new_system" not in values:
+                raise ValueError("Choose Create a new system to set a shared quick key for the copied sites")
+            destination["site_quick_key"] = checked_key(values["site_quick_key"], "site quick key", 99)
         result["values"] = {section: keys, **destination}
     elif result["action"] == "copy-rows":
         selected = result["selection"]
@@ -811,6 +816,7 @@ def copy_site_selection(radio, operation, source):
     options = operation["values"]
     target_id = options.get("system")
     new_name = options.get("new_system")
+    quick_key = options.get("site_quick_key")
     if source_id == target_id or source[0] == "EDS" or "sites" not in CONTAINERS[source[0]]:
         raise ValueError("Choose a destination of the same system type that supports adding sites")
     if new_name is not None:
@@ -832,6 +838,10 @@ def copy_site_selection(radio, operation, source):
             planned.append({"source": key, "title": title, "skipped": True})
             continue
         site = site_copy_fields(record)
+        settings = read_details("SIF", record)
+        if quick_key is not None:
+            site[1] = "." if quick_key == "none" else quick_key
+            settings["quick_key"] = quick_key
         if site[3] not in ("0", "1") or any(not re.fullmatch(r"[ -~]*", value) for value in site):
             raise ScannerError(f"SIF: unable to verify settings for site {key}")
         # Empty source sites can be copied with their settings.
@@ -840,7 +850,7 @@ def copy_site_selection(radio, operation, source):
         band = site_copy_band(radio, source[0], key, record)
         planned.append({"source": key, "title": title, "skipped": False,
                         "frequencies": [stored_frequency(row[0]) for row in frequencies],
-                        "settings": read_details("SIF", record),
+                        "settings": settings,
                         "band_plan": bool(band and any(value != "" for value in band[2]))})
         work.append((kind, site, frequencies, band))
     if work:
