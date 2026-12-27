@@ -246,8 +246,21 @@ Sites stay locked while the programmer writes and verifies frequencies and talkg
 
 Open **Manage scanner memory** and expand **Add a system**.
 
-- **Conventional**. Enter the system name and each channel's group, name, frequency in MHz, modulation, and audio type.
-- **P25 Standard trunked**. Enter the system name and each site's name and frequencies. Expand the site options to assign a quick key, select modulation or attenuation, or set the GPS location and range. Use **ID Search** to discover talkgroups or add talkgroup names and decimal IDs for **ID Scan**.
+| System type | Details to enter |
+| --- | --- |
+| Conventional | Channel group, name, frequency, modulation, and audio type. |
+| P25 Standard Trunk | Site names and control or alternate frequencies. |
+| P25 One-Frequency Trunk | Site frequencies and a system-wide P25 NAC. Enter **Search** or a hexadecimal value from **000** to **FFF**. |
+| Motorola Type II | Site names and control or alternate frequencies. Use decimal talkgroup IDs. |
+| EDACS Wide/Narrow | Select Wide or Narrow for each site. Enter one frequency and LCN (1–30) per line, such as `851.0125, 1`. Use decimal talkgroup IDs. |
+| EDACS SCAT | Enter the frequency for the scanner's automatically created site. |
+| LTR | Enter one frequency and LCN (1–20) per line. Enter talkgroup IDs in the format `0-01-101`. |
+| MotoTRBO DMR | Enter one frequency, LCN (0–4094), and optional color code (0–15 or Search) per line. Requires the scanner's DMR upgrade. |
+| DMR One-Frequency Trunk | Enter one frequency and optional color code (0–15 or Search) per line. Requires the scanner's DMR upgrade. |
+
+Trunked forms offer a system number tag, site quick keys, modulation, attenuation, and GPS options. Use **ID Search** to discover talkgroups or enter IDs for **ID Scan**. EDACS SCAT uses its single frequency. After saving a Motorola site that requires a manual band plan, open **Edit site settings**, set the band plan to **Custom**, and use **Edit band plan**.
+
+The P25 NAC control follows Uniden's one-frequency trunking system settings. NXDN creation is pending serial-command verification.
 
 Select **Preview new system**, then **Write new system to scanner** to save it. To add a channel to a system you already have, read the saved systems, open a conventional group, and select **Add channel**.
 
@@ -255,12 +268,16 @@ Select **Preview new system**, then **Write new system to scanner** to save it. 
 
 Open **Manage scanner memory** and select **Read saved systems**. Choose a system, select what to browse, then open a site or group. Names, memory indices, and assigned quick keys help distinguish duplicates.
 
+To copy channels or talkgroups, open their group and check the entries or use **All**. Select **Copy selected entries**, then choose a destination system of the same type and an existing group. A different group within the same system also works. Select **Preview copy** to see which entries will be copied or skipped as duplicates. **Copy to group** adds the entries and verifies the saved settings on the scanner. Talkgroup systems must use the same ID format when the format is configurable.
+
+For conventional channels, **Channel options** includes a number tag, attenuation, priority, channel lockout, alert tone and level, alert light, and volume offset. Choose **Analog Only** for CTCSS/DCS (including tone lockout) or **Digital Only** for Search, a P25 NAC, or a DMR color code. The fields are also available when editing a saved channel. Motorola talkgroups have an audio type setting. P25 Standard and Motorola have a **Priority ID Scan** system setting. Available alert colors depend on the scanner. The browser writes the stored lockout setting. Temporary Lockout is available from the scanner keypad. NXDN RAN and IDAS Area settings are pending serial-command verification.
+
 To delete several frequencies from one P25 or MotoTRBO site, check their rows or use **All** in the frequency table. Select **Preview deletion**, review the exact frequencies and indices, then confirm **Delete from scanner**. The app rereads the site to verify the selected rows are gone.
 
 
 | System type | Edit in the memory browser |
 | --- | --- |
-| Conventional | Rename systems and groups. Add or edit channel name, frequency, modulation, audio type, lockout, and priority. |
+| Conventional | Rename systems and groups. Add or edit channels and their audio filters, number tags, alerts, and other channel options. |
 | P25 Standard | Rename systems, sites, and talkgroup groups. Add or edit site frequencies and their lockouts, or talkgroup names, IDs, lockouts, and priority. |
 | MotoTRBO DMR | Rename systems, sites, and groups. Use **DMR sites** to edit frequencies, LCNs, and color codes. DMR talkgroup values can be read in this browser. |
 

@@ -1,14 +1,25 @@
-"""P25 Standard configuration, USB programming, and inventory."""
+"""Trunked system configuration, USB programming, and inventory."""
 from decimal import Decimal, ROUND_HALF_UP
 import re
 
-from scanner import ScannerError, display_mhz, frequency, name
+from scanner import (AUDIO, TALKGROUP_SETTINGS, ScannerError, apply_channel_options, display_mhz,
+                     frequency, name, read_channel_options, validate_channel_options)
 
 DELAY = (-10, -5, -2, 0, 1, 2, 5, 10, 30)
 # TRN replies start with 20 settings and reserved fields before the list links.
 TRN_GROUP_BOUNDS = slice(20, 22)
 TRN_ID_FORMAT = 24
 TRN_FIELD_COUNT = 29
+TRN_NAC = 27
+TRN_PRIORITY = 28
+NAC = re.compile(r"(?:[0-9A-F]{1,3}|SRCH)")
+TRUNK_TYPES = {
+    "P25S": "P25 Standard", "P25F": "P25 One-Frequency Trunk",
+    "MOT": "Motorola Type II", "EDC": "EDACS Wide/Narrow", "EDS": "EDACS SCAT",
+    "LTR": "LTR", "TRBO": "MotoTRBO DMR", "DMR": "DMR One-Frequency Trunk",
+}
+TRUNK_LCN_LIMITS = {"EDC": 30, "LTR": 20, "TRBO": 4094}
+DMR_TYPES = ("TRBO", "DMR")
 
 
 def fields(data, label, required, optional):
@@ -130,22 +141,56 @@ def validate_site(data):
     return {"name": label(data["name"]), "frequencies": frequencies, **options}
 
 
-def validate_talkgroup(data):
-    fields(data, "Talkgroup", ("id", "name"),
-           ("priority", "lockout", "number_tag", "volume_offset", "alert_tone", "alert_level"))
+def p25_nac(value):
+    value = value.strip().upper() if isinstance(value, str) else ""
+    if value == "SEARCH":
+        value = "SRCH"
+    if not NAC.fullmatch(value):
+        raise ValueError("Enter Search or a hexadecimal NAC from 000 to FFF")
+    return value if value == "SRCH" else value.zfill(3)
+
+
+def read_color_code(raw):
+    raw = raw.strip().upper()
+    if raw == "SRCH":
+        return raw
+    if re.fullmatch(r"[0-9]{1,4}", raw):
+        value = int(raw)
+        if 0x1000 <= value <= 0x100F:
+            value -= 0x1000
+        if 0 <= value <= 15:
+            return value
+    raise ScannerError("TFQ: color code unavailable")
+
+
+def trunk_id(value, kind):
+    if kind == "LTR":
+        if isinstance(value, str) and re.fullmatch(r"[01]-(0[1-9]|1[0-9]|20)-[0-9]{3}", value):
+            if int(value[-3:]) <= 254:
+                return value
+        raise ValueError("Enter an LTR talkgroup as area-home repeater-group, such as 0-01-101")
+    maximum = 2047 if kind == "EDC" else 16777215 if kind in DMR_TYPES else 65535
+    return integer(value, "Talkgroup ID", 1, maximum)
+
+
+def validate_talkgroup(data, kind="P25S"):
+    optional = ("priority", "lockout", *TALKGROUP_SETTINGS)
+    fields(data, "Talkgroup", ("id", "name"), (*optional, "audio") if kind == "MOT" else optional)
+    light = validate_channel_options({key: data[key] for key in ("alert_color", "alert_pattern") if key in data}, "all")
     return {
-        "id": integer(data["id"], "Talkgroup ID", 1, 65535), "name": label(data["name"]),
+        "id": trunk_id(data["id"], kind), "name": label(data["name"]),
         "priority": boolean(data, "priority"), "lockout": boolean(data, "lockout"),
         "number_tag": number_tag(data),
         "volume_offset": integer(data.get("volume_offset", 0), "volume_offset", -3, 3),
         "alert_tone": integer(data.get("alert_tone", 0), "alert_tone", 0, 9),
         "alert_level": integer(data.get("alert_level", 0), "alert_level", 0, 15),
+        **({"audio": option(data, "audio", AUDIO, "all")} if "audio" in data else {}), **light,
     }
 
 
-def validate_group(data):
+def validate_group(data, kind="P25S"):
     fields(data, "Talkgroup list", ("name", "talkgroups"), ("quick_key", "lockout"))
-    talkgroups = [validate_talkgroup(item) for item in entries(data["talkgroups"], "Talkgroups", 500)]
+    talkgroups = [validate_talkgroup(item, kind) for item in entries(data["talkgroups"], "Talkgroups", 500)]
     require_unique(talkgroups, "id", "talkgroup ID within a group")
     return {"name": label(data["name"]), "talkgroups": talkgroups,
             "quick_key": quick_key(data, 9), "lockout": boolean(data, "lockout")}
@@ -173,6 +218,58 @@ def validate_p25(data):
     }
 
 
+def validate_trunk_site(data, kind):
+    options = (*SITE_OPTIONS, "edacs_type") if kind == "EDC" else SITE_OPTIONS
+    fields(data, "Site", ("name", "frequencies"), options)
+    rows = entries(data["frequencies"], "Site frequencies", 1 if kind == "EDS" else 1000)
+    required = ("mhz", "lcn") if kind in TRUNK_LCN_LIMITS else ("mhz",)
+    optional = ("color",) if kind in DMR_TYPES else ()
+    for row in rows:
+        fields(row, "Frequency", required, optional)
+    site = validate_site({key: value for key, value in data.items() if key in ("name", *SITE_OPTIONS)}
+                         | {"frequencies_mhz": [row["mhz"] for row in rows]})
+    for row, frequency in zip(rows, site["frequencies"]):
+        if kind in TRUNK_LCN_LIMITS:
+            frequency["lcn"] = integer(row["lcn"], "LCN", 0 if kind == "TRBO" else 1, TRUNK_LCN_LIMITS[kind])
+        if kind in DMR_TYPES:
+            color = row.get("color", "SRCH")
+            frequency["color"] = color if color == "SRCH" else integer(color, "Color code", 0, 15)
+    # LCN 0 is Unassigned for MotoTRBO and can occur on more than one frequency.
+    require_unique([row for row in site["frequencies"] if row.get("lcn")], "lcn", "LCN in a site")
+    if kind == "EDC":
+        site["edacs_type"] = option(data, "edacs_type", ("WIDE", "NARROW"), "WIDE")
+    return site
+
+
+def validate_trunk(data):
+    fields(data, "Trunked system", ("type", "name", "sites"), ("id_search", "groups", "number_tag", "p25_nac", "priority_id_scan"))
+    kind = data["type"]
+    if not isinstance(kind, str) or kind not in TRUNK_TYPES:
+        raise ValueError("Choose a supported trunked system type")
+    if "p25_nac" in data and kind != "P25F":
+        raise ValueError("P25 NAC is a system setting for P25 One-Frequency Trunk")
+    priority = boolean(data, "priority_id_scan")
+    if priority and kind not in ("P25S", "MOT"):
+        raise ValueError("Priority ID Scan is available here for P25 Standard and Motorola Type II")
+    sites = [validate_trunk_site(site, kind)
+             for site in entries(data["sites"], "Sites", 1 if kind == "EDS" else 256)]
+    groups = [validate_group(group, kind)
+              for group in entries(data.get("groups", []), "Groups", 0 if kind == "EDS" else 20, 0)]
+    require_unique(sites, "name", "site name")
+    require_unique(groups, "name", "talkgroup list name")
+    if sum(len(site["frequencies"]) for site in sites) > 1000:
+        raise ValueError("Use at most 1,000 site frequencies per system")
+    if sum(len(group["talkgroups"]) for group in groups) > 500:
+        raise ValueError("A trunked system supports up to 500 talkgroup entries")
+    id_search = boolean(data, "id_search")
+    if kind != "EDS" and not groups and not id_search:
+        raise ValueError("Provide a talkgroup list or enable ID Search")
+    return {"type": kind, "type_name": TRUNK_TYPES[kind], "name": label(data["name"]),
+            "sites": sites, "groups": groups, "id_search": id_search, "number_tag": number_tag(data),
+            "delay_seconds": 2, "digital_agc": None, "priority_id_scan": priority,
+            **({"p25_nac": p25_nac(data.get("p25_nac", "SRCH"))} if kind == "P25F" else {})}
+
+
 def wire_key(value):
     return "." if value is None else value
 
@@ -186,38 +283,82 @@ def verify_name(radio, command, index, position, expected):
         raise ScannerError(f"{command}: {expected!r} did not match scanner readback")
 
 
+def set_trunk_options(radio, system, kind, config):
+    args = [""] * 25
+    args[0] = int(config["id_search"])
+    if kind in ("P25S", "P25F", "MOT"):
+        args[20] = 0  # Decimal Motorola/P25 talkgroup IDs.
+        if kind != "P25F":
+            args[24] = int(config["priority_id_scan"])
+    if kind == "EDC":
+        args[3] = 0  # Decimal EDACS talkgroup IDs.
+    if kind == "P25F":
+        args[23] = config["p25_nac"]
+    radio.set("TRN", system, *args)
+    reply = radio.ask("TRN", system, minimum=TRN_FIELD_COUNT)
+    if reply[0] != str(args[0]) or (args[20] != "" and reply[TRN_ID_FORMAT] != "0") or (kind == "EDC" and reply[3] != "0"):
+        raise ScannerError("TRN: ID Scan/Search or decimal talkgroup format did not match readback")
+    if config["priority_id_scan"] and reply[TRN_PRIORITY] != "1":
+        raise ScannerError("TRN: Priority ID Scan did not match scanner readback")
+    if kind == "P25F":
+        try:
+            actual = p25_nac(reply[TRN_NAC])
+        except ValueError as error:
+            raise ScannerError("TRN: scanner did not report a P25 NAC setting") from error
+        if actual != config["p25_nac"]:
+            raise ScannerError("TRN: P25 NAC did not match scanner readback")
+
+
+def program_trunk_frequency(radio, site, item):
+    channel = radio.allocate("ACC", site)
+    code = frequency(item["serial_mhz"])
+    radio.set("TFQ", channel, code, item.get("lcn", ""), 0, "", "", "", "", item.get("color", ""))
+    reply = radio.ask("TFQ", channel, minimum=11 if "color" in item else 2 if "lcn" in item else 1)
+    if reply[0] != code:
+        # A radio may report the adjacent 100 Hz bin for a sub-bin channel.
+        adjacent = re.fullmatch(r"[0-9]{8}", reply[0]) and int(reply[0]) == int(code) + 1
+        if not adjacent or Decimal(item["mhz"]) == Decimal(item["serial_mhz"]):
+            raise ScannerError(f"TFQ: {item['mhz']} MHz did not match scanner readback")
+    if "lcn" in item and (not re.fullmatch(r"[0-9]{1,4}", reply[1]) or int(reply[1]) != item["lcn"]):
+        raise ScannerError(f"TFQ: LCN for {item['mhz']} MHz did not match scanner readback")
+    if "color" in item and read_color_code(reply[-1]) != item["color"]:
+        raise ScannerError(f"TFQ: color code for {item['mhz']} MHz did not match scanner readback")
+
+
 def program_p25(radio, config):
+    return program_trunk(radio, config)
+
+
+def program_trunk(radio, config):
     system_name = config["name"]
     if any(record[1].strip().casefold() == system_name.casefold() for _, record in radio.systems()):
         raise ScannerError(f"A system named {system_name!r} already exists")
 
-    system = radio.allocate("CSY", "P25S", 0)
+    kind = config.get("type", "P25S")
+    system = radio.allocate("CSY", kind, 0)
     radio.set("SIN", system, system_name, "", "", "", config["delay_seconds"], *([""] * 12),
               wire_tag(config["number_tag"]), "",
               "" if config["digital_agc"] is None else int(config["digital_agc"]), "")
-    verify_name(radio, "SIN", system, 1, system_name)
-    radio.set("TRN", system, int(config["id_search"]), *([""] * 19), 0, "", "", "",
-              int(config["priority_id_scan"]))
-    trunk = radio.ask("TRN", system, minimum=TRN_FIELD_COUNT)
-    if trunk[0] != str(int(config["id_search"])) or trunk[TRN_ID_FORMAT] != "0":
-        raise ScannerError("TRN: ID Scan/Search or decimal talkgroup format did not match readback")
+    record = radio.ask("SIN", system, minimum=15 if kind == "EDS" else 2)
+    if record[0] != kind or record[1].strip() != system_name:
+        raise ScannerError("SIN: new system type or name did not match scanner readback")
+    if kind != "EDS":
+        set_trunk_options(radio, system, kind, config)
 
     staged_sites = []
     for site in config["sites"]:
-        index = radio.allocate("AST", system, "")
+        if kind == "EDS":
+            head, tail = record[13:15]
+            if head != tail or not re.fullmatch(r"[1-9][0-9]*", head):
+                raise ScannerError("SIN: scanner did not report the automatically created SCAT site")
+            index = head
+            site = {**site, "name": ""}
+        else:
+            index = radio.allocate("AST", system, "")
         set_site(radio, index, site, True)
-        verify_site(radio, index, site, locked=True)
+        verify_site(radio, index, site, locked=True, system=system if kind != "P25S" else None)
         for item in site["frequencies"]:
-            channel = radio.allocate("ACC", index)
-            code = frequency(item["serial_mhz"])
-            radio.set("TFQ", channel, code, "", 0, "", "", "", "", "")
-            readback = radio.ask("TFQ", channel)
-            if readback[0] != code:
-                # A radio may report the adjacent 100 Hz bin for a sub-bin channel.
-                adjacent = (int(readback[0]) == int(code) + 1
-                            if re.fullmatch(r"[0-9]{8}", readback[0]) else False)
-                if not adjacent or Decimal(item["mhz"]) == Decimal(item["serial_mhz"]):
-                    raise ScannerError(f"TFQ: {item['mhz']} MHz did not match scanner readback")
+            program_trunk_frequency(radio, index, item)
         staged_sites.append((index, site))
 
     for group in config["groups"]:
@@ -227,18 +368,35 @@ def program_p25(radio, config):
         verify_name(radio, "GIN", index, 1, group["name"])
         for talkgroup in group["talkgroups"]:
             channel = radio.allocate("ACT", index)
-            radio.set("TIN", channel, talkgroup["name"], talkgroup["id"], int(talkgroup["lockout"]),
-                      int(talkgroup["priority"]), talkgroup["alert_tone"], talkgroup["alert_level"],
-                      "", "", wire_tag(talkgroup["number_tag"]), "", "", talkgroup["volume_offset"], "")
-            readback = radio.ask("TIN", channel, minimum=2)
-            if (readback[0].strip() != talkgroup["name"] or
-                    not re.fullmatch(r"[0-9]+", readback[1]) or int(readback[1]) != talkgroup["id"]):
+            args = [talkgroup["name"], talkgroup["id"], int(talkgroup["lockout"]), int(talkgroup["priority"]),
+                    talkgroup["alert_tone"], talkgroup["alert_level"], "",
+                    AUDIO[talkgroup["audio"]] if "audio" in talkgroup else "",
+                    wire_tag(talkgroup["number_tag"]), "", "", talkgroup["volume_offset"], ""]
+            light = {key: talkgroup[key] for key in ("alert_color", "alert_pattern") if key in talkgroup}
+            apply_channel_options(args, light, TALKGROUP_SETTINGS)
+            radio.set("TIN", channel, *args)
+            expected = {key: str(talkgroup[key]) for key in TALKGROUP_SETTINGS
+                        if talkgroup.get(key) not in (None, "", 0)}
+            minimum = max([2, *(TALKGROUP_SETTINGS[key][1] + 1 for key in expected),
+                           12 if "audio" in talkgroup else 2, 4 if talkgroup["priority"] else 2])
+            readback = radio.ask("TIN", channel, minimum=minimum)
+            saved = read_channel_options(readback, TALKGROUP_SETTINGS)
+            if any(saved.get(key) != value for key, value in expected.items()):
+                raise ScannerError(f"TIN: settings for talkgroup {talkgroup['id']} did not match readback")
+            if "audio" in talkgroup and readback[11] != AUDIO[talkgroup["audio"]]:
+                raise ScannerError(f"TIN: audio type for talkgroup {talkgroup['id']} did not match readback")
+            if talkgroup["priority"] and readback[3] != "1":
+                raise ScannerError(f"TIN: priority for talkgroup {talkgroup['id']} did not match readback")
+            actual_id = readback[1].strip()
+            if re.fullmatch(r"[0-9]+", actual_id):
+                actual_id = int(actual_id)
+            if readback[0].strip() != talkgroup["name"] or actual_id != talkgroup["id"]:
                 raise ScannerError(f"TIN: talkgroup {talkgroup['id']} did not match scanner readback")
 
     for index, site in staged_sites:
         set_site(radio, index, site, site["lockout"])
-        if has_site_options(site):
-            verify_site(radio, index, site, locked=site["lockout"])
+        if has_site_options(site) or kind != "P25S":
+            verify_site(radio, index, site, locked=site["lockout"], system=system if kind != "P25S" else None)
     return system
 
 
@@ -266,11 +424,12 @@ def has_site_options(site):
 def set_site(radio, index, site, locked):
     radio.set("SIF", index, site["name"], wire_key(site["quick_key"]), site["hold_seconds"],
               int(locked), site["modulation"], int(site["attenuation"]), 1, "", "",
-              wire_key(site["startup_key"]), *wire_location(site.get("location")), *[""] * 5)
+              wire_key(site["startup_key"]), *wire_location(site.get("location")), "", "",
+              site.get("edacs_type", ""), "", "")
 
 
 def verify_site(radio, index, site, *, locked, system=None):
-    expected = {1: (site["name"], "name")}
+    expected = {1: (site["name"], "name")} if site["name"] else {}
     if system is not None:
         expected[12] = (str(system), "parent system")
     if has_site_options(site) or system is not None:
@@ -281,6 +440,8 @@ def verify_site(radio, index, site, *, locked, system=None):
         expected[6] = ("1", "attenuation")
     if site["modulation"] != "AUTO":
         expected[5] = (site["modulation"], "modulation")
+    if "edacs_type" in site:
+        expected[23] = (site["edacs_type"], "EDACS site type")
     location = wire_location(site.get("location"))
     if site.get("location") is not None:
         expected.update({offset: (value, field) for offset, (value, field) in

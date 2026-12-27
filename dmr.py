@@ -4,7 +4,7 @@ import re
 from scanner import ScannerError, display_mhz, frequency, name
 from trunk import (
     SITE_SET_FIELDS, entries, fields, frequency_entry, has_site_options, integer,
-    set_site, validate_site_options, verify_site,
+    read_color_code, set_site, validate_site_options, verify_site,
 )
 
 MOTO_TRBO = "TRBO"
@@ -39,15 +39,10 @@ def row_from_reply(channel_index, reply):
     code, lcn, color = reply[0], reply[1].strip(), reply[-1].strip().upper()
     if not re.fullmatch(r"[0-9]{8}", code) or not re.fullmatch(r"[0-9]{1,4}", lcn) or int(lcn) > 4094:
         raise ScannerError(f"TFQ: frequency or LCN unavailable at memory index {channel_index}")
-    if color != "SRCH":
-        if not re.fullmatch(r"[0-9]{1,4}", color):
-            raise ScannerError(f"TFQ: color code unavailable at memory index {channel_index}")
-        color = int(color)
-        # Firmware 1.11.07 also returns color codes as decimal 0x1000–0x100F values.
-        if 0x1000 <= color <= 0x100F:
-            color -= 0x1000
-        if color > 15:
-            raise ScannerError(f"TFQ: color code unavailable at memory index {channel_index}")
+    try:
+        color = read_color_code(color)
+    except ScannerError as error:
+        raise ScannerError(f"TFQ: color code unavailable at memory index {channel_index}") from error
     return {"index": channel_index, "mhz": display_mhz(code), "lcn": int(lcn), "color": color}
 
 

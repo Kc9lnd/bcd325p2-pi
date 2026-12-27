@@ -33,6 +33,77 @@ class MemoryTests(unittest.TestCase):
         self.addCleanup(lambda: self.assertFalse(wire.exchanges))
         return Scanner(wire)
 
+    def test_copy_channels_skips_duplicates_and_preserves_channel_options(self):
+        source = system_record("CNV", "Source", "2", "2")
+        destination = system_record("CNV", "Destination", "11", "11")
+        source_group = ["C", "Local", ".", "0", "0", "0", "1", "3", "4"]
+        dest_group = ["C", "Favorites", ".", "0", "0", "0", "10", "12", "12"]
+        first = channel_reply("Weather").split(",")[1:]
+        second = ["Digital", "04625500", "NFM", "0", "0", "0", "1", "1", "2", "4",
+                  "3", "0", "1", "2", "", "2", "293", "15", "RED", "1", "-2"]
+        duplicate = first.copy()
+        duplicate[12:14] = ["10", "11"]
+        written = second.copy()
+        written[10:14] = ["12", "0", "10", "11"]
+        radio = self.use_radio([
+            ("ACC,11", "ACC,13"),
+            ("CIN,13,Digital,04625500,NFM,0,0,0,1,1,2,4,,2,293,15,RED,1,-2", "CIN,OK"),
+            ("CIN,13", "CIN," + ",".join(written)),
+        ])
+        radio.systems = Mock(return_value=[(1, source), (10, destination)])
+        rows = {"2": [(2, source_group)], "11": [(11, dest_group)],
+                "3": [(3, first), (4, second)], "12": [(12, duplicate)]}
+        radio.chain = Mock(side_effect=lambda command, start, *_: rows[start])
+        operation = validate_operation({"action": "copy-rows",
+            "selection": {"system": 1, "section": "channels", "container": 2},
+            "values": {"rows": [3, 4], "system": 10, "group": 11}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual([row["duplicate"] for row in plan["rows"]], [True, False])
+        duplicate[0] = "Changed after preview"
+        with self.assertRaisesRegex(ScannerError, "changed after preview"):
+            apply_operation(radio, operation, plan)
+        duplicate[0] = "Weather"
+        self.assertEqual(apply_operation(radio, operation, plan),
+                         {"action": "copy-rows", "title": "Favorites", "copied": 1})
+
+    def test_copy_talkgroups_to_another_group_preserves_settings(self):
+        source = system_record("P25S", "Source")
+        destination = system_record("P25S", "Destination")
+        source_group = ["T", "Local", ".", "0", "0", "0", "1", "3", "3"]
+        dest_group = ["T", "Favorites", ".", "0", "0", "0", "10", "0", "0"]
+        talkgroup = ["Fire", "1001", "0", "1", "2", "4", "0", "0", "1", "2",
+                     "", "", "15", "RED", "1", "-2", ""]
+        written = talkgroup.copy()
+        written[8:10] = ["10", "11"]
+        radio = self.use_radio([
+            ("ACT,11", "ACT,13"),
+            ("TIN,13,Fire,1001,0,1,2,4,,,15,RED,1,-2,", "TIN,OK"),
+            ("TIN,13", "TIN," + ",".join(written)),
+        ])
+        radio.systems = Mock(return_value=[(1, source), (10, destination)])
+        rows = {"2": [(2, source_group)], "11": [(11, dest_group)], "3": [(3, talkgroup)], "0": []}
+        radio.chain = Mock(side_effect=lambda command, start, *_: rows[start])
+        ask = radio.ask
+
+        def reply(command, key, **kwargs):
+            if command == "TRN":
+                result = [""] * 29
+                result[20:22] = ["2", "2"] if key == 1 else ["11", "11"]
+                result[24] = "0"
+                return result
+            return ask(command, key, **kwargs)
+
+        # Scanner.set and Scanner.allocate also call ask with wire arguments.
+        def forward(command, *args, **kwargs):
+            return reply(command, *args, **kwargs) if command == "TRN" else ask(command, *args, **kwargs)
+
+        radio.ask = forward
+        operation = validate_operation({"action": "copy-rows",
+            "selection": {"system": 1, "section": "talkgroups", "container": 2},
+            "values": {"rows": [3], "system": 10, "group": 11}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(apply_operation(radio, operation, plan)["copied"], 1)
+
     def test_memory_usage_uses_the_radio_percentage_and_counts(self):
         radio = self.use_radio([("MEM", "MEM,44,14,43,2312,0")])
         self.assertEqual(read_memory_usage(radio),

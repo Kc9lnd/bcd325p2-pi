@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from scanner import Channel, Rejected, Scanner, ScannerError, frequency, load_csv
+from scanner import Channel, Rejected, Scanner, ScannerError, frequency, load_csv, parse_csv
 
 
 class SerialScript:
@@ -36,6 +36,34 @@ ENABLED = "SIN,1,Pi Test,.,,0,,,,,,,,,,,,,,,,,"
 
 
 class ScannerTests(unittest.TestCase):
+    def test_conventional_channel_writes_and_verifies_advanced_settings(self):
+        csv = io.StringIO(
+            "group,name,frequency_mhz,audio_type,analog_tone,tone_lockout,attenuation,priority,"
+            "number_tag,alert_tone,alert_level,alert_color,alert_pattern,volume_offset\n"
+            "Local,Analog,162.5500,analog,CTCSS 100.0,true,true,true,12,3,5,RED,1,-2\n"
+        )
+        channel = parse_csv(csv)["Local"][0]
+        wire = SerialScript([
+            ("ACC,2", "ACC,3"),
+            ("CIN,3,Analog,01625500,AUTO,76,1,0,1,1,3,5,,1,,12,RED,1,-2", "CIN,OK"),
+            ("CIN,3", "CIN,Analog,01625500,FM,76,1,0,1,1,3,5,0,0,1,2,,1,,012,RED,1,-2"),
+        ])
+        Scanner(wire).import_channel(2, channel)
+        self.assertFalse(wire.exchanges)
+
+    def test_new_channel_code_options_are_audio_specific(self):
+        header = "group,name,frequency_mhz,audio_type,digital_code\n"
+        with self.assertRaisesRegex(ValueError, "Digital Only"):
+            parse_csv(io.StringIO(header + "Local,Analog,162.5500,analog,NAC 293\n"))
+        groups = parse_csv(io.StringIO(header + "Local,Digital,462.5500,digital,CC 15\n"))
+        wire = SerialScript([
+            ("ACC,2", "ACC,3"),
+            ("CIN,3,Digital,04625500,AUTO,,0,0,0,0,0,0,,2,100F,,,,", "CIN,OK"),
+            ("CIN,3", "CIN,Digital,04625500,NFM,0,0,0,0,0,0,0,0,0,1,2,,2,4111"),
+        ])
+        Scanner(wire).import_channel(2, groups["Local"][0])
+        self.assertFalse(wire.exchanges)
+
     def radio(self, exchanges):
         port = SerialScript(exchanges)
         self.addCleanup(lambda: self.assertFalse(port.exchanges))

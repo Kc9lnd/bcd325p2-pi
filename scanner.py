@@ -3,7 +3,7 @@
 import argparse
 from contextlib import contextmanager
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
 import os
@@ -67,12 +67,140 @@ def name(value):
     return value
 
 
+# Uniden CIN wire values. Read positions include linkage fields omitted on write.
+CHANNEL_SETTINGS = {
+    "analog_tone": (3, 3), "tone_lockout": (4, 4), "locked": (5, 5),
+    "priority": (6, 6), "attenuation": (7, 7), "digital_code": (12, 16),
+    "number_tag": (13, 17), "alert_tone": (8, 8), "alert_level": (9, 9),
+    "alert_color": (14, 18), "alert_pattern": (15, 19), "volume_offset": (16, 20),
+}
+TALKGROUP_SETTINGS = {"number_tag": (8, 12), "alert_tone": (4, 4), "alert_level": (5, 5),
+                      "alert_color": (9, 13), "alert_pattern": (10, 14), "volume_offset": (11, 15)}
+ALERT_COLORS = ("OFF", "RED", "BLUE", "MAGENTA", "GREEN", "CYAN", "YELLOW", "WHITE")
+ENTRY_NUMBER_SETTINGS = {"alert_tone": (0, 9), "alert_level": (0, 15),
+                         "alert_pattern": (0, 2), "volume_offset": (-3, 3)}
+CHANNEL_FLAGS = ("locked", "priority", "attenuation", "tone_lockout")
+CTCSS_TONES = """67.0 69.3 71.9 74.4 77.0 79.7 82.5 85.4 88.5 91.5 94.8 97.4 100.0 103.5 107.2
+110.9 114.8 118.8 123.0 127.3 131.8 136.5 141.3 146.2 151.4 156.7 159.8 162.2 165.5 167.9
+171.3 173.8 177.3 179.9 183.5 186.2 189.9 192.8 196.6 199.5 203.5 206.5 210.7 218.1 225.7
+229.1 233.6 241.8 250.3 254.1""".split()
+DCS_CODES = """023 025 026 031 032 036 043 047 051 053 054 065 071 072 073 074 114 115 116
+122 125 131 132 134 143 145 152 155 156 162 165 172 174 205 212 223 225 226 243 244 245 246
+251 252 255 261 263 265 266 271 274 306 311 315 325 331 332 343 346 351 356 364 365 371 411
+412 413 423 431 432 445 446 452 454 455 462 464 465 466 503 506 516 523 526 532 546 565 606
+612 624 627 631 632 654 662 664 703 712 723 731 732 734 743 754 006 007 015 017 021 050 141 214""".split()
+ANALOG_CODES = {"Off": "0", "Search": "127",
+                **{f"CTCSS {tone}": str(code) for code, tone in enumerate(CTCSS_TONES, 64)},
+                **{f"DCS {tone}": str(code) for code, tone in enumerate(DCS_CODES, 128)}}
+ANALOG_NAMES = {value: key for key, value in ANALOG_CODES.items()}
+
+
+def validate_channel_options(values, audio):
+    options = {}
+    for key, value in values.items():
+        if key in ("analog_tone", "tone_lockout") and audio != "analog":
+            raise ValueError("Choose Analog Only to set CTCSS/DCS")
+        if key == "digital_code" and audio != "digital":
+            raise ValueError("Choose Digital Only to set a NAC or color code")
+        if key in CHANNEL_FLAGS:
+            if type(value) is not bool:
+                raise ValueError(f"{key.replace('_', ' ').capitalize()} must be on or off")
+        elif key == "analog_tone":
+            value = re.sub(r"\s+", " ", value.strip().upper()) if isinstance(value, str) else ""
+            match = re.fullmatch(r"CTCSS ([0-9]{2,3})", value)
+            if match:
+                value += ".0"
+            value = {"SEARCH": "Search", "OFF": "Off"}.get(value, value)
+            if value not in ANALOG_CODES:
+                raise ValueError("Enter Off, Search, a CTCSS tone such as CTCSS 100.0, or a DCS code such as DCS 023")
+        elif key == "digital_code":
+            value = re.sub(r"\s+", " ", value.strip().upper()) if isinstance(value, str) else ""
+            if value == "SEARCH":
+                value = "Search"
+            elif re.fullmatch(r"NAC [0-9A-F]{1,3}", value):
+                value = f"NAC {value[4:]:0>3}"
+            elif re.fullmatch(r"CC (?:[0-9]|1[0-5])", value) is None:
+                raise ValueError("Enter Search, a P25 NAC such as NAC 293, or a DMR color code such as CC 7")
+        elif key == "alert_color":
+            value = value.strip().upper() if isinstance(value, str) else ""
+            if value not in ALERT_COLORS:
+                raise ValueError("Choose an alert light color")
+        elif key in ENTRY_NUMBER_SETTINGS:
+            low, high = ENTRY_NUMBER_SETTINGS[key]
+            if not isinstance(value, str) or not re.fullmatch(r"[+-]?[0-9]{1,2}", value) or not low <= int(value) <= high:
+                raise ValueError(f"Enter {key.replace('_', ' ')} from {low} to {high}")
+            value = str(int(value))
+        elif key == "number_tag":
+            if isinstance(value, str) and value.strip().upper() in ("", "NONE"):
+                value = "none"
+            elif isinstance(value, str) and re.fullmatch(r"[0-9]{1,3}", value):
+                value = str(int(value))
+            else:
+                raise ValueError("Enter a number tag from 0 to 999 or leave it blank")
+        options[key] = value
+    if options.get("tone_lockout") and options.get("analog_tone") in (None, "Off", "Search"):
+        raise ValueError("Choose a specific CTCSS tone or DCS code to lock out")
+    return options
+
+
+def read_channel_options(reply, layout=CHANNEL_SETTINGS):
+    result = {}
+    for key, (_, position) in layout.items():
+        if position >= len(reply):
+            continue
+        raw = reply[position].strip().upper()
+        if key in CHANNEL_FLAGS and raw in ("0", "1"):
+            result[key] = raw == "1"
+        elif key == "analog_tone" and raw in ANALOG_NAMES:
+            result[key] = ANALOG_NAMES[raw]
+        elif key == "number_tag":
+            if raw == "NONE":
+                result[key] = "none"
+            elif re.fullmatch(r"[0-9]{1,3}", raw):
+                result[key] = str(int(raw))
+        elif key == "alert_color" and raw in ALERT_COLORS:
+            result[key] = raw
+        elif key in ENTRY_NUMBER_SETTINGS:
+            low, high = ENTRY_NUMBER_SETTINGS[key]
+            if re.fullmatch(r"[+-]?[0-9]{1,2}", raw) and low <= int(raw) <= high:
+                result[key] = str(int(raw))
+        elif key == "digital_code":
+            if raw == "SRCH":
+                result[key] = "Search"
+            elif re.fullmatch(r"100[0-9A-F]", raw):
+                result[key] = f"CC {int(raw[-1], 16)}"
+            elif re.fullmatch(r"40(?:9[6-9])|41(?:0[0-9]|1[01])", raw):
+                result[key] = f"CC {int(raw) - 4096}"
+            elif re.fullmatch(r"[0-9A-F]{1,3}", raw):
+                result[key] = f"NAC {raw.zfill(3)}"
+    return result
+
+
+def apply_channel_options(args, options, layout=CHANNEL_SETTINGS):
+    for key, value in options.items():
+        if key in CHANNEL_FLAGS:
+            value = int(value)
+        elif key == "analog_tone":
+            value = ANALOG_CODES[value]
+        elif key == "digital_code":
+            if value == "Search":
+                value = "SRCH"
+            elif value.startswith("CC "):
+                value = f"{0x1000 + int(value[3:]):X}"
+            else:
+                value = value[4:]
+        elif key == "number_tag" and value == "none":
+            value = "NONE"
+        args[layout[key][0]] = value
+
+
 @dataclass(frozen=True)
 class Channel:
     label: str
     frequency: str
     modulation: str
     audio: str
+    options: dict = field(default_factory=dict, hash=False)
 
 
 def load_csv(path):
@@ -84,11 +212,11 @@ def parse_csv(file):
     groups = {}
     reader = csv.DictReader(file, strict=True)
     required = {"group", "name", "frequency_mhz"}
-    optional = {"modulation", "audio_type"}
+    optional = {"modulation", "audio_type", *CHANNEL_SETTINGS}
     headers = reader.fieldnames or []
     if (not required <= set(headers) <= required | optional
             or len(headers) != len(set(headers))):
-        raise ValueError("CSV columns must be group,name,frequency_mhz[,modulation,audio_type]")
+        raise ValueError("CSV needs group, name, and frequency_mhz plus supported optional columns")
     for row in reader:
         try:
             if None in row or any(value is None for value in row.values()):
@@ -98,8 +226,12 @@ def parse_csv(file):
             audio = (row.get("audio_type", "").strip() or "all").lower()
             if modulation not in MODES or audio not in AUDIO:
                 raise ValueError("invalid modulation or audio type")
+            options = {key: row[key].strip() for key in CHANNEL_SETTINGS if row.get(key, "").strip()}
+            for key in CHANNEL_FLAGS:
+                if key in options and options[key].lower() in ("true", "false"):
+                    options[key] = options[key].lower() == "true"
             channel = Channel(name(row["name"]), frequency(row["frequency_mhz"].strip()),
-                              modulation, audio)
+                              modulation, audio, validate_channel_options(options, audio))
             groups.setdefault(group, []).append(channel)
         except ValueError as error:
             raise ValueError(f"CSV line {reader.line_num}: {error}") from error
@@ -341,8 +473,10 @@ class Scanner:
 
     def import_channel(self, group, channel):
         index = self.allocate("ACC", group)
-        self.set("CIN", index, channel.label, channel.frequency, channel.modulation,
-                 "", 0, 0, 0, 0, 0, 0, "", AUDIO[channel.audio], "", "", "", "", "")
+        args = [channel.label, channel.frequency, channel.modulation,
+                "", 0, 0, 0, 0, 0, 0, "", AUDIO[channel.audio], "", "", "", "", ""]
+        apply_channel_options(args, channel.options)
+        self.set("CIN", index, *args)
         readback = self.ask("CIN", index, minimum=16)
         actual = (readback[0].strip(), readback[1], readback[2], readback[15])
         expected = (channel.label, channel.frequency, channel.modulation, AUDIO[channel.audio])
@@ -351,6 +485,9 @@ class Scanner:
             actual = (actual[0], actual[1], "AUTO", actual[3])
         if actual != expected:
             raise ScannerError(f"Channel {channel.label!r} readback differs: {actual!r}")
+        saved = read_channel_options(readback)
+        if any(saved.get(key) != value for key, value in channel.options.items()):
+            raise ScannerError(f"Channel {channel.label!r} did not verify all channel options")
 
 
 def serial_ports():

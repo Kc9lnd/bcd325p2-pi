@@ -20,7 +20,7 @@ from dmr import apply_update, get_plan, index, read_site, read_sites, read_syste
 from memory import apply_operation, prepare_operation, read_band_plan, read_memory, read_memory_usage, read_quick_key_usage, selector, validate_operation
 from alert_settings import alert_target, read_alert_settings, validate_alert_changes, write_alert_settings
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
-from trunk import program_p25, validate_p25
+from trunk import program_trunk, validate_p25, validate_trunk
 from rr_import import apply_import, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
 from scanner import (BAUD_RATES, LIVE_KEYS, MODEL, ScannerError, connect, display_mhz,
                      find_scanner_port, name, parse_csv)
@@ -39,7 +39,7 @@ ASSETS = {
 }
 USERNAME = "scanner"
 API_PATHS = {"/api/live-volume", "/api/site-quick-key", "/api/enabled-quick-keys", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
-             "/api/p25-preview", "/api/p25-program", "/api/settings", "/api/settings-save",
+             "/api/p25-preview", "/api/p25-program", "/api/trunk-preview", "/api/trunk-program", "/api/settings", "/api/settings-save",
              "/api/alert-settings", "/api/alert-settings-save",
              "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
              "/api/dmr-preview", "/api/dmr-save",
@@ -130,8 +130,8 @@ class Radio:
             return {"settings": read_settings(scanner)}
         if action == "settings-save":
             return {"saved": write_settings(scanner, system)}
-        if action == "p25-program":
-            index = program_p25(scanner, system)
+        if action in ("p25-program", "trunk-program"):
+            index = program_trunk(scanner, system)
             return {"system": system["name"], "index": index}
         index = scanner.import_system(system, groups)
         return {"system": system, "index": index}
@@ -242,7 +242,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond_json(409, {"error": str(error)})
         except (ScannerError, OSError) as error:
             message = str(error)
-            if self.path in {"/api/program", "/api/p25-program"}:
+            if self.path in {"/api/program", "/api/p25-program", "/api/trunk-program"}:
                 message += " Check the scanner for a partial system before retrying."
             if self.path == "/api/rr-program":
                 message += " Some entries may have been saved. Read the scanner again before retrying."
@@ -351,6 +351,12 @@ class Handler(BaseHTTPRequestHandler):
                 return config, {}
             return radio.run("p25-program", config), {}
 
+        if self.path in {"/api/trunk-preview", "/api/trunk-program"}:
+            config = validate_trunk(data.get("config"))
+            if self.path == "/api/trunk-preview":
+                return config, {}
+            return radio.run("trunk-program", config), {}
+
         system, text = data.get("system"), data.get("csv")
         if not isinstance(system, str) or not isinstance(text, str):
             raise ValueError("Enter a system name and choose a CSV file.")
@@ -361,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
 
         channels = [
             {"group": group, "name": channel.label, "mhz": display_mhz(channel.frequency),
-             "modulation": channel.modulation, "audio": channel.audio}
+             "modulation": channel.modulation, "audio": channel.audio, **channel.options}
             for group, entries in groups.items() for channel in entries
         ]
         return {"system": system, "groups": len(groups), "channels": channels}, {}

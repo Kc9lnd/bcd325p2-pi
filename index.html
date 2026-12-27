@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.12.0</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.13.0</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
     </header>
@@ -169,7 +169,14 @@
             <label>System type
               <select name="type" id="mem-create-type">
                 <option value="conventional">Conventional</option>
-                <option value="p25">P25 Standard trunked</option>
+                <option value="P25S">P25 Standard Trunk</option>
+                <option value="P25F">P25 One-Frequency Trunk</option>
+                <option value="MOT">Motorola Type II</option>
+                <option value="EDC">EDACS Wide/Narrow</option>
+                <option value="EDS">EDACS SCAT</option>
+                <option value="LTR">LTR</option>
+                <option value="TRBO">MotoTRBO DMR</option>
+                <option value="DMR">DMR One-Frequency Trunk</option>
               </select>
             </label>
             <label>System name <input name="system_name" required maxlength="16"></label>
@@ -179,14 +186,27 @@
             <div id="mem-create-channels"></div>
             <button type="button" data-add-entry="channel">Add another channel</button>
           </fieldset>
-          <fieldset class="entry-fields" id="mem-create-p25" hidden disabled>
-            <legend>P25 system details</legend>
-            <label>Talkgroup mode
-              <select name="id_mode"><option value="search">ID Search</option><option value="scan">ID Scan</option></select>
-            </label>
+          <fieldset class="entry-fields" id="mem-create-trunk" hidden disabled>
+            <legend>Trunked system details</legend>
+            <div class="settings-grid">
+              <label>System number tag
+                <input name="number_tag" type="number" min="0" max="999" step="1" placeholder="None">
+              </label>
+              <label id="mem-create-id-mode">Talkgroup mode
+                <select name="id_mode"><option value="search">ID Search</option><option value="scan">ID Scan</option></select>
+              </label>
+              <label id="mem-create-priority-id" hidden>
+                <input type="checkbox" name="priority_id_scan" disabled> Enable Priority ID Scan
+              </label>
+              <label id="mem-create-nac" hidden>P25 NAC
+                <input name="p25_nac" value="Search" maxlength="6" spellcheck="false" disabled>
+                <small>Enter Search or a hex value from 000 to FFF.</small>
+              </label>
+            </div>
+            <small id="mem-create-dmr-hint" hidden>Requires the DMR upgrade on the scanner.</small>
             <div id="mem-create-sites"></div>
             <button type="button" data-add-entry="site">Add another site</button>
-            <fieldset class="entry-fields">
+            <fieldset class="entry-fields" id="mem-create-group">
               <legend>Talkgroups</legend>
               <label>Talkgroup group name <input name="talkgroup_group" value="Talkgroups" maxlength="16"></label>
               <div id="mem-create-talkgroups"></div>
@@ -222,6 +242,25 @@
               <select name="audio"><option value="all">All</option><option value="analog">Analog</option><option value="digital">Digital</option></select>
             </label>
           </div>
+          <details>
+            <summary>Channel options</summary>
+            <div class="settings-grid">
+              <label data-channel-option="analog" hidden>CTCSS/DCS
+                <input name="analog_tone" placeholder="Off, Search, CTCSS 100.0, DCS 023" disabled>
+              </label>
+              <label data-channel-option="analog" hidden>
+                <input type="checkbox" name="tone_lockout" disabled> Lock out this tone or code
+              </label>
+              <label data-channel-option="digital" hidden>Digital code
+                <input name="digital_code" placeholder="Search, NAC 293, CC 7" disabled>
+              </label>
+              <label>Channel number tag <input name="number_tag" inputmode="numeric" maxlength="3" placeholder="None"></label>
+              <label><input type="checkbox" name="attenuation"> Attenuation</label>
+              <label><input type="checkbox" name="priority"> Priority</label>
+              <label><input type="checkbox" name="locked"> Lock out channel</label>
+
+            </div>
+          </details>
           <button type="button" data-remove-entry>Remove channel</button>
         </fieldset>
       </template>
@@ -229,9 +268,12 @@
         <fieldset class="entry-fields preview">
           <legend>Site</legend>
           <div class="settings-grid">
-            <label>Site name <input name="name" maxlength="16" required></label>
-            <label>Control and alternate frequencies (MHz)
-              <textarea name="frequencies" rows="2" placeholder="e.g. 851.0125, 852.2500" required></textarea>
+            <label data-new-site-name>Site name <input name="name" maxlength="16" required></label>
+            <label><span data-frequency-label>Site frequencies (MHz)</span>
+              <textarea name="frequencies" rows="3" required></textarea>
+            </label>
+            <label data-edacs-type hidden>EDACS site type
+              <select name="edacs_type" disabled><option value="WIDE">Wide</option><option value="NARROW">Narrow</option></select>
             </label>
           </div>
           <details>
@@ -240,13 +282,39 @@
           <button type="button" data-remove-entry>Remove site</button>
         </fieldset>
       </template>
+      <template id="mem-create-alert-template">
+        <fieldset class="entry-fields">
+          <legend>Alert and volume</legend>
+          <div class="settings-grid">
+              <label>Alert tone <input name="alert_tone" type="number" min="0" max="9" placeholder="0 · Off"></label>
+              <label>Alert level <input name="alert_level" type="number" min="0" max="15" placeholder="0 · Auto"></label>
+              <label>Alert light
+                <select name="alert_color" data-alert-colors>
+                  <option value="">Scanner default</option><option value="OFF">Off</option><option value="RED">Red</option>
+                </select>
+              </label>
+              <label>Alert light pattern
+                <select name="alert_pattern">
+                  <option value="">Scanner default</option><option value="0">On</option><option value="1">Slow blink</option><option value="2">Fast blink</option>
+                </select>
+              </label>
+              <label>Volume offset <input name="volume_offset" type="number" min="-3" max="3" placeholder="0"></label>
+          </div>
+        </fieldset>
+      </template>
       <template id="mem-create-talkgroup-template">
         <fieldset class="entry-fields">
           <legend>Talkgroup</legend>
           <div class="settings-grid">
             <label>Talkgroup name <input name="name" maxlength="16" required></label>
-            <label>Talkgroup ID <input name="id" type="number" min="1" max="65535" step="1" required></label>
+            <label>Talkgroup ID <input name="id" inputmode="numeric" required></label>
+            <label>Talkgroup number tag <input name="number_tag" type="number" min="0" max="999" placeholder="None"></label>
+            <label data-motorola-audio hidden>Audio type
+              <select name="audio" disabled><option value="all">All</option><option value="analog">Analog Only</option><option value="digital">Digital Only</option></select>
+            </label>
+            <label><input type="checkbox" name="priority"> Priority</label>
           </div>
+          <details><summary>Alert and volume</summary></details>
           <button type="button" data-remove-entry>Remove talkgroup</button>
         </fieldset>
       </template>
@@ -288,6 +356,7 @@
         <button type="button" id="mem-container-rename">Rename site or group</button>
         <button type="button" id="mem-container-delete" class="danger">Preview site or group deletion</button>
         <button type="button" id="mem-add-row">Add row</button>
+        <button type="button" id="mem-copy-selected" hidden disabled>Copy selected entries</button>
         <button type="button" id="mem-delete-selected" class="danger" hidden disabled>Preview selected frequency deletions</button>
       </div>
       <div class="table-scroll" id="mem-table-wrap" tabindex="0" aria-label="Saved site or group rows" hidden>
@@ -298,6 +367,18 @@
           <tbody id="mem-rows"></tbody>
         </table>
       </div>
+
+      <form id="mem-copy" class="preview" hidden aria-labelledby="mem-copy-title">
+        <h3 id="mem-copy-title">Copy selected entries</h3>
+        <div class="settings-grid">
+          <label>Destination system <select id="mem-copy-system" required></select></label>
+          <label>Destination group <select id="mem-copy-group" required></select></label>
+        </div>
+        <div class="actions">
+          <button class="primary" type="submit">Preview copy</button>
+          <button type="button" id="mem-copy-cancel">Cancel</button>
+        </div>
+      </form>
 
       <section class="preview" id="mem-band-panel" hidden aria-labelledby="mem-band-title">
         <h3 id="mem-band-title">Site band plan</h3>

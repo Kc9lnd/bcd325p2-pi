@@ -5,8 +5,10 @@ import json
 import re
 
 from dmr import row_from_reply
-from scanner import AUDIO, MODES, Rejected, ScannerError, display_mhz, frequency, name
-from trunk import SITE_SET_FIELDS, TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, entries, fields, frequency_entry, integer, site_decimal, wire_coordinate
+from scanner import (AUDIO, CHANNEL_SETTINGS, MODES, TALKGROUP_SETTINGS, Rejected, ScannerError, apply_channel_options,
+                     display_mhz, frequency, name, read_channel_options, validate_channel_options)
+from trunk import (NAC, SITE_SET_FIELDS, TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, TRN_ID_FORMAT, TRN_NAC, TRN_PRIORITY,
+                   entries, fields, frequency_entry, integer, p25_nac, site_decimal, wire_coordinate)
 
 SYSTEMS = {
     "CNV": "Conventional", "P25S": "P25 Standard", "TRBO": "MotoTRBO DMR",
@@ -17,11 +19,11 @@ CONTAINERS = {
     "CNV": {"channels": ("GIN", "channel")},
     "P25S": {"sites": ("SIF", "frequency"), "talkgroups": ("GIN", "talkgroup")},
     "TRBO": {"sites": ("SIF", "dmr_frequency"), "talkgroups": ("GIN", "dmr_talkgroup")},
-    "MOT": {"sites": ("SIF", "frequency"), "talkgroups": ("GIN", "other_talkgroup")},
+    "MOT": {"sites": ("SIF", "frequency"), "talkgroups": ("GIN", "talkgroup")},
     "EDC": {"sites": ("SIF", "edacs_frequency"), "talkgroups": ("GIN", "other_talkgroup")},
     "EDS": {"sites": ("SIF", "scat_frequency")},
     "LTR": {"sites": ("SIF", "ltr_frequency"), "talkgroups": ("GIN", "other_talkgroup")},
-    "P25F": {"talkgroups": ("GIN", "other_talkgroup")},
+    "P25F": {"sites": ("SIF", "frequency"), "talkgroups": ("GIN", "talkgroup")},
     "DMR": {"talkgroups": ("GIN", "other_talkgroup")},
 }
 ROWS = {
@@ -39,6 +41,7 @@ KINDS = {"channel": "channel", "frequency": "site frequency", "dmr_frequency": "
          "talkgroup": "talkgroup", "dmr_talkgroup": "DMR talkgroup", "other_talkgroup": "talkgroup",
          "edacs_frequency": "site frequency", "ltr_frequency": "site frequency", "scat_frequency": "SCAT frequency"}
 AUDIO_FROM_WIRE = {value: key for key, value in AUDIO.items()}
+CHANNEL_OPTION_FIELDS = set(CHANNEL_SETTINGS) - {"locked", "priority"}
 
 
 def memory_index(value):
@@ -126,12 +129,17 @@ def row_summary(key, data, kind, *, hex_ids=False):
     if kind == "channel":
         return {"index": key, "name": data[0].strip(), "mhz": stored_frequency(data[1]),
                 "modulation": data[2], "audio": AUDIO_FROM_WIRE.get(data[15]),
-                "locked": data[5] == "1", "priority": data[6] == "1"}
+                "locked": data[5] == "1", "priority": data[6] == "1", **read_channel_options(data)}
     wire_id = data[1].strip()
     valid_id = re.fullmatch(r"[0-9A-Fa-f]{1,4}" if hex_ids else r"[0-9]+", wire_id)
     talkgroup = int(wire_id, 16 if hex_ids else 10) if valid_id else None
-    return {"index": key, "name": data[0].strip(), "id": talkgroup, "wire_id": wire_id,
-            "locked": data[2] == "1", "priority": data[3] == "1"}
+    result = {"index": key, "name": data[0].strip(), "id": talkgroup, "wire_id": wire_id,
+              "locked": data[2] == "1", "priority": data[3] == "1"}
+    if kind == "talkgroup":
+        if len(data) > 11 and data[11] in AUDIO_FROM_WIRE:
+            result["audio"] = AUDIO_FROM_WIRE[data[11]]
+        result.update(read_channel_options(data, TALKGROUP_SETTINGS))
+    return result
 
 
 def is_hex(radio, selected, kind):
@@ -148,7 +156,8 @@ DETAIL_FIELDS = {
         "gps_enabled": (20, None), "motorola_band": (22, None), "edacs_type": (23, None),
     }),
     "GIN": (7, {"quick_key": (2, 9), "locked": (3, None)}),
-    "TRN": (25, {"id_mode": (0, None), "p25_nac": (27, None)}),
+    "TRN": (25, {"id_mode": (0, None), "p25_nac": (TRN_NAC, None),
+                 "priority_id_scan": (TRN_PRIORITY, None)}),
 }
 
 
@@ -163,8 +172,6 @@ DETAIL_CHOICES = {
     "motorola_band": ("STD", "SPL", "CUSTOM"),
     "edacs_type": ("WIDE", "NARROW"),
 }
-NAC = re.compile(r"(?:[0-9A-F]{1,3}|SRCH)")
-
 
 
 def read_coordinate(raw, field, maximum):
@@ -242,13 +249,15 @@ def prepare_details(radio, selected, record, values):
     before = read_details(command, current)
     if record[0] != "P25F":
         before.pop("p25_nac", None)
+    if record[0] not in ("P25S", "MOT"):
+        before.pop("priority_id_scan", None)
     fields(values, "Settings", (), before)
     after = {}
     for field, value in values.items():
         maximum = DETAIL_FIELDS[command][1][field][1]
         if field in ("quick_key", "startup_key"):
             value = checked_key(value, field, maximum)
-        elif field in ("locked", "attenuation", "gps_enabled"):
+        elif field in ("locked", "attenuation", "gps_enabled", "priority_id_scan"):
             value = checked_boolean(value)
         elif field in COORDINATES:
             decimal = site_decimal(value, field, maximum)
@@ -264,12 +273,7 @@ def prepare_details(radio, selected, record, values):
             if value not in DETAIL_CHOICES[field]:
                 raise ValueError(f"Choose a supported {field.replace('_', ' ')}")
         elif field == "p25_nac":
-            value = value.strip().upper() if isinstance(value, str) else ""
-            if value == "SEARCH":
-                value = "SRCH"
-            if NAC.fullmatch(value) is None:
-                raise ValueError("Enter Search or a hexadecimal NAC from 000 to FFF")
-            value = value if value == "SRCH" else value.zfill(3)
+            value = p25_nac(value)
         elif value not in ("ID Scan", "ID Search"):
             raise ValueError("Choose ID Scan or ID Search")
         if value != before[field]:
@@ -303,6 +307,8 @@ def save_details(radio, plan):
             args[position] = int(value * 2)
         elif field == "p25_nac":
             args[23] = value
+        elif field == "priority_id_scan":
+            args[24] = int(value)
         elif field in DETAIL_CHOICES:
             args[position] = value
         elif field == "id_mode":
@@ -369,6 +375,8 @@ def read_memory(radio, selected=None):
         details = read_details(command, detail_record)
         if data[0] != "P25F":
             details.pop("p25_nac", None)
+        if data[0] not in ("P25S", "MOT"):
+            details.pop("priority_id_scan", None)
         result["system"]["details"] = details
         return result
     section = selected["section"]
@@ -434,7 +442,7 @@ def delete_plan(radio, selected, record):
 
 def validate_operation(data):
     fields(data, "Operation", ("action", "selection"), ("values",))
-    if data["action"] not in ("delete", "delete-frequencies", "rename", "save-row", "save-details", "save-band-plan", "save-site-keys"):
+    if data["action"] not in ("delete", "delete-frequencies", "rename", "save-row", "save-details", "save-band-plan", "save-site-keys", "copy-rows"):
         raise ValueError("Unknown memory operation")
     result = {"action": data["action"], "selection": selector(data["selection"])}
     if result["action"] == "delete-frequencies":
@@ -447,6 +455,17 @@ def validate_operation(data):
         if len(rows) < 2 or len(rows) != len(set(rows)):
             raise ValueError("Select at least two distinct frequencies")
         result["values"] = {"rows": rows}
+    elif result["action"] == "copy-rows":
+        selected = result["selection"]
+        if selected.get("section") not in ("channels", "talkgroups") or "container" not in selected or "row" in selected:
+            raise ValueError("Choose a channel or talkgroup group to copy from")
+        values = data.get("values")
+        fields(values, "Copy entries", ("rows", "system", "group"), ())
+        rows = [memory_index(key) for key in entries(values["rows"], "Entries to copy", 1000)]
+        if len(rows) != len(set(rows)):
+            raise ValueError("Select each entry only once")
+        result["values"] = {"rows": rows, "system": memory_index(values["system"]),
+                            "group": memory_index(values["group"])}
     elif result["action"] == "save-site-keys":
         selected = result["selection"]
         if selected.get("section") != "sites" or "container" in selected:
@@ -626,12 +645,118 @@ def save_site_keys(radio, plan):
         verified += 1
 
 
+
+def copy_identity(command, row):
+    if command == "CIN":
+        audio = row[15]
+        options = read_channel_options(row)
+        if audio == "1":
+            selector = (options.get("analog_tone", row[3]), options.get("tone_lockout", row[4]))
+        elif audio == "2":
+            selector = options.get("digital_code", row[16] if len(row) > 16 else "")
+        else:
+            selector = None
+        return (row[1], audio, selector)
+    wire_id = row[1].strip().upper()
+    if re.fullmatch(r"[0-9A-F]+", wire_id):
+        wire_id = wire_id.lstrip("0") or "0"
+    slot = row[16].strip().upper() if len(row) > 16 else ""
+    return (wire_id, slot if slot in ("1", "2") else "ANY")
+
+
+def copy_selection(radio, operation, source):
+    selected, options = operation["selection"], operation["values"]
+    section = selected["section"]
+    destination = get_system(radio, options["system"])
+    if source[0] != destination[0]:
+        raise ValueError("Choose a destination with the same system type")
+    if system_summary(options["system"], destination)["protected"]:
+        raise ScannerError("The destination system is protected or did not report its protection status")
+    if (selected["system"], selected["container"]) == (options["system"], options["group"]):
+        raise ValueError("Choose a different destination group")
+    if section == "talkgroups" and source[0] in ("P25S", "P25F", "MOT", "EDC"):
+        format_index = 3 if source[0] == "EDC" else TRN_ID_FORMAT
+        source_format = radio.ask("TRN", selected["system"], minimum=TRN_FIELD_COUNT)[format_index]
+        target_format = radio.ask("TRN", options["system"], minimum=TRN_FIELD_COUNT)[format_index]
+        if source_format != target_format:
+            raise ValueError("Choose a destination that uses the same talkgroup ID format")
+    source_group, source_data, kind = get_item(
+        containers(radio, selected["system"], source, section), selected["container"], "source group")
+    dest_group, dest_data, _ = get_item(
+        containers(radio, options["system"], destination, section), options["group"], "destination group")
+    source_rows = dict(get_rows(radio, selected["system"], source_group, source_data, kind))
+    target_rows = list(get_rows(radio, options["system"], dest_group, dest_data, kind))
+    command = ROWS[kind][0]
+    occupied = {copy_identity(command, row) for _, row in target_rows}
+    rows, work, signed_rows = [], [], []
+    for index in options["rows"]:
+        row = source_rows.get(index)
+        if row is None:
+            raise ScannerError("A selected source row is no longer in the group. Reload the group.")
+        identity = copy_identity(command, row)
+        duplicate = identity in occupied
+        rows.append({"index": index, "name": row[0].strip(),
+                     "detail": stored_frequency(row[1]) if command == "CIN" else row[1].strip(),
+                     "duplicate": duplicate})
+        signed_rows.append((index, row))
+        if not duplicate:
+            work.append(row)
+            occupied.add(identity)
+    plan = {"action": "copy-rows", "title": dest_data[1], "system": destination[1],
+            "group": dest_group, "unit": "channels" if command == "CIN" else "talkgroups", "rows": rows,
+            "signature": content_signature([selected, source[:2], source_data, signed_rows,
+                                            options, destination[:2], dest_data, target_rows])}
+    return plan, work, kind
+
+
+def copy_wire_fields(radio, command, row):
+    # Linkage/ownership read fields are absent from writes. Skip model-specific reserved values.
+    if command == "CIN":
+        positions = [*range(10), 14, *range(15, 21)]
+        reserved = 14
+    else:
+        positions = [*range(6), *range(10, 17)]
+        if len(row) <= 16:
+            positions.pop()
+        reserved = 10
+    return {position: row[position].strip() if position < len(row) and
+            (position != reserved or radio.model == "BCD996P2") else "" for position in positions}
+
+
+def apply_copy(radio, work, kind, group):
+    command, allocate, _, minimum, _, _ = ROWS[kind]
+    verified = 0
+    for row in work:
+        try:
+            source_fields = copy_wire_fields(radio, command, row)
+            if any(not re.fullmatch(r"[ -~]*", value) or "," in value for value in source_fields.values()):
+                raise ScannerError(f"{command}: source entry contains invalid serial characters")
+            args = list(source_fields.values())
+            digital = read_channel_options(row).get("digital_code") if command == "CIN" else None
+            if digital is not None:
+                apply_channel_options(args, {"digital_code": digital})
+            key = radio.allocate(allocate, group)
+            radio.set(command, key, *args)
+            saved = radio.ask(command, key, minimum=minimum)
+            actual = copy_wire_fields(radio, command, saved)
+            if digital is not None and read_channel_options(saved).get("digital_code") == digital:
+                actual[16] = source_fields[16]
+            if any(value and actual.get(position) != value for position, value in source_fields.items()):
+                raise ScannerError(f"{command}: settings for {row[0].strip()} did not match readback")
+        except (ScannerError, OSError) as error:
+            raise ScannerError(f"Verified {verified} of {len(work)} copies. Reload the destination before retrying. "
+                               f"A partial entry may remain. ({error})") from error
+        verified += 1
+
+
 def prepare_operation(radio, operation):
     selected = operation["selection"]
     record = get_system(radio, selected["system"])
     if system_summary(selected["system"], record)["protected"]:
         raise ScannerError("The system is protected or did not report its protection status.")
     action = operation["action"]
+    if action == "copy-rows":
+        return copy_selection(radio, operation, record)[0]
     if action == "save-site-keys":
         return prepare_site_keys(radio, selected, record, operation["values"])
     if "section" in selected and "container" not in selected:
@@ -696,7 +821,12 @@ def prepare_row(radio, selected, record, values):
                 "scat_frequency": ("mhz", "locked", "volume_offset"),
                 "channel": ("name", "mhz", "modulation", "audio", "locked", "priority"),
                 "talkgroup": ("name", "id", "locked", "priority")}[kind]
-    fields(values, "Row", required, ())
+    optional = CHANNEL_OPTION_FIELDS if kind == "channel" else set()
+    if kind == "talkgroup":
+        optional = set(TALKGROUP_SETTINGS)
+        if record[0] == "MOT":
+            optional.add("audio")
+    fields(values, "Row", required, optional)
     after = {}
     for field in required:
         value = values[field]
@@ -720,6 +850,14 @@ def prepare_row(radio, selected, record, values):
             after[field] = integer(value, "Talkgroup ID", 1, 65535)
         else:
             after[field] = checked_boolean(value)
+    if kind == "channel":
+        after.update(validate_channel_options({key: values[key] for key in optional & values.keys()}, after["audio"]))
+    elif kind == "talkgroup":
+        after.update(validate_channel_options({key: values[key] for key in TALKGROUP_SETTINGS.keys() & values.keys()}, "all"))
+        if "audio" in values:
+            if not isinstance(values["audio"], str) or values["audio"] not in AUDIO:
+                raise ValueError("Choose an audio type")
+            after["audio"] = values["audio"]
     if before and all(before.get(key) == value for key, value in after.items()):
         raise ValueError("Change at least one value")
     return {"action": "save-row", "system": record[1], "system_index": system,
@@ -771,6 +909,16 @@ def delete_frequencies(radio, selected, plan):
                            + ", ".join(map(str, still_listed)) + ". Reload the site to check what remains.")
 
 def apply_operation(radio, operation, expected):
+    if operation["action"] == "copy-rows":
+        selected = operation["selection"]
+        source = get_system(radio, selected["system"])
+        if system_summary(selected["system"], source)["protected"]:
+            raise ScannerError("The source system is protected or did not report its protection status")
+        plan, work, kind = copy_selection(radio, operation, source)
+        if plan != expected:
+            raise ScannerError("The scanner data changed after preview. Review a new preview before writing.")
+        apply_copy(radio, work, kind, plan["group"])
+        return {"action": "copy-rows", "title": plan["title"], "copied": len(work)}
     plan = prepare_operation(radio, operation)
     if plan != expected:
         raise ScannerError("The scanner data changed after preview. Review a new preview before writing.")
@@ -813,13 +961,20 @@ def save_row(radio, plan):
         radio.set(command, key, changed("mhz", frequency), lcn, changed("locked", int),
                   "", "", volume, "", "")
     elif kind == "channel":
-        radio.set(command, key, changed("name"), changed("mhz", frequency), changed("modulation"),
-                  "", "", changed("locked", int), changed("priority", int), "", "", "", "",
-                  changed("audio", AUDIO.__getitem__), *[""] * 5)
+        args = [changed("name"), changed("mhz", frequency), changed("modulation"),
+                "", "", changed("locked", int), changed("priority", int), "", "", "", "",
+                changed("audio", AUDIO.__getitem__), *[""] * 5]
+        apply_channel_options(args, {field: value for field, value in after.items()
+                                     if field in CHANNEL_OPTION_FIELDS and before.get(field) != value})
+        radio.set(command, key, *args)
     else:
         to_wire = (lambda value: f"{value:X}") if plan["hex_ids"] else str
-        radio.set(command, key, changed("name"), changed("id", to_wire), changed("locked", int),
-                  changed("priority", int), *[""] * 9)
+        audio = changed("audio", AUDIO.__getitem__) if "audio" in after else ""
+        args = [changed("name"), changed("id", to_wire), changed("locked", int),
+                changed("priority", int), "", "", "", audio, "", "", "", "", ""]
+        apply_channel_options(args, {field: value for field, value in after.items()
+                                     if field in TALKGROUP_SETTINGS and before.get(field) != value}, TALKGROUP_SETTINGS)
+        radio.set(command, key, *args)
     result = row_summary(int(key), radio.ask(command, key, minimum=minimum), kind, hex_ids=plan["hex_ids"])
     if kind == "channel" and after["modulation"] == "AUTO" and result["modulation"] in MODES:
         result["modulation"] = "AUTO"

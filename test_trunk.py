@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from test_scanner import SerialScript
 from radio_settings import validate_settings, write_settings
 from scanner import Scanner, ScannerError
-from trunk import program_p25, snapshot_p25, validate_p25
+from trunk import program_p25, program_trunk, snapshot_p25, validate_p25, validate_trunk
 
 EXAMPLE = Path(__file__).with_name("example-p25.json")
 
@@ -111,6 +111,92 @@ class TrunkTests(unittest.TestCase):
                          [("VOL", 10), ("KBP", 0, "", "")])
         with self.assertRaises(ValueError):
             validate_settings({"erase_memory": True})
+
+
+class GuidedTrunkTests(unittest.TestCase):
+    def data(self, kind, **frequency):
+        return {"type": kind, "name": "Test Trunk", "id_search": kind != "EDS", "number_tag": 42,
+                "sites": [{"name": "Test Site", "frequencies": [{"mhz": "461.0125", **frequency}]}]}
+
+    def test_nac_is_only_available_on_p25_one_frequency(self):
+        data = self.data("P25F") | {"p25_nac": " a "}
+        self.assertEqual(validate_trunk(data)["p25_nac"], "00A")
+        self.assertEqual(validate_trunk(data | {"p25_nac": "Search"})["p25_nac"], "SRCH")
+        with self.assertRaisesRegex(ValueError, "hexadecimal NAC"):
+            validate_trunk(data | {"p25_nac": "1000"})
+        with self.assertRaisesRegex(ValueError, "system setting"):
+            validate_trunk(data | {"type": "P25S"})
+
+    def test_frequency_parameters_are_validated_by_protocol(self):
+        with self.assertRaisesRegex(ValueError, "LCN"):
+            validate_trunk(self.data("EDC", lcn=0))
+        with self.assertRaisesRegex(ValueError, "LCN"):
+            validate_trunk(self.data("LTR", lcn=21))
+        with self.assertRaisesRegex(ValueError, "Color code"):
+            validate_trunk(self.data("TRBO", lcn=1, color=16))
+        with self.assertRaisesRegex(ValueError, "unknown field lcn"):
+            validate_trunk(self.data("DMR", lcn=1))
+        with self.assertRaisesRegex(ValueError, "supported trunked system type"):
+            validate_trunk(self.data("NXDN"))
+
+    def test_guided_writes_and_readback_cover_each_protocol(self):
+        cases = (
+            ("P25S", {}, "", "", None), ("P25F", {}, "", "", "SRCH"),
+            ("MOT", {}, "", "", None), ("EDC", {"lcn": 30}, 30, "", None),
+            ("EDS", {}, "", "", None), ("LTR", {"lcn": 20}, 20, "", None),
+            ("TRBO", {"lcn": 4094, "color": 13}, 4094, 13, None),
+            ("DMR", {"color": "SRCH"}, "", "SRCH", None),
+        )
+        for kind, fields, lcn, color, nac in cases:
+            with self.subTest(kind=kind):
+                data = self.data(kind, **fields)
+                if kind == "EDC":
+                    data["sites"][0]["edacs_type"] = "NARROW"
+                config = validate_trunk(data)
+                radio = Mock(spec=Scanner)
+                radio.systems.return_value = []
+                radio.allocate.side_effect = ["1", "3"] if kind == "EDS" else ["1", "2", "3"]
+
+                def reply(command, index, **kwargs):
+                    record = [""] * 29
+                    if command == "SIN":
+                        record[:2] = [kind, "Test Trunk"]
+                        record[13:15] = ["2", "2"]
+                    elif command == "TRN":
+                        record[0], record[3], record[24], record[27] = "1", "0", "0", nac or ""
+                    elif command == "SIF":
+                        record[1], record[4] = ("", "1") if kind == "EDS" else ("Test Site", "1")
+                        record[12], record[23] = "1", "NARROW"
+                        if radio.set.call_args.args[0] == "SIF" and radio.set.call_args.args[5] == 0:
+                            record[4] = "0"
+                    elif command == "TFQ":
+                        return ["04610125", str(lcn), *[""] * 9, "4109" if color == 13 else color]
+                    return record
+
+                radio.ask.side_effect = reply
+                self.assertEqual(program_trunk(radio, config), "1")
+                self.assertEqual(radio.allocate.call_args_list[0].args, ("CSY", kind, 0))
+                writes = {call.args[0]: call.args for call in radio.set.call_args_list}
+                self.assertEqual(writes["TFQ"][2:4], ("04610125", lcn))
+                self.assertEqual(writes["TFQ"][-1], color)
+                if kind == "P25F":
+                    self.assertEqual(writes["TRN"][25], "SRCH")
+                if kind == "EDC":
+                    self.assertEqual(writes["SIF"][18], "NARROW")
+                if kind == "EDS":
+                    self.assertNotIn("TRN", writes)
+                    self.assertNotIn("AST", [call.args[0] for call in radio.allocate.call_args_list])
+
+    def test_nac_mismatch_stops_before_site_allocation(self):
+        radio = Mock(spec=Scanner)
+        radio.systems.return_value = []
+        radio.allocate.return_value = "1"
+        trunk = [""] * 29
+        trunk[0], trunk[24], trunk[27] = "1", "0", "SRCH"
+        radio.ask.side_effect = [["P25F", "Test Trunk"], trunk]
+        with self.assertRaisesRegex(ScannerError, "NAC did not match"):
+            program_trunk(radio, validate_trunk(self.data("P25F") | {"p25_nac": "293"}))
+        radio.allocate.assert_called_once_with("CSY", "P25F", 0)
 
 
 class OpeningMessageTests(unittest.TestCase):
