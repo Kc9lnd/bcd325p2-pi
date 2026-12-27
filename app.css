@@ -17,7 +17,7 @@
 [hidden] { display: none !important; }
 
 main {
-  width: min(1090px, calc(100% - 48px));
+  width: min(1440px, calc(100% - 48px));
   margin: 0 auto;
   padding: 65px 0 48px;
 }
@@ -100,6 +100,7 @@ a { color: var(--accent); text-underline-offset: 4px; }
 
 .preview { border-top: 1px solid var(--line); margin-top: 23px; padding-top: 20px; }
 .table-scroll { overflow: auto; max-height: 340px; margin: 14px 0; }
+#mem-overview-table, #mem-table-wrap { max-height: 65vh; }
 table { border-collapse: collapse; width: 100%; text-align: left; font-size: 0.9rem; }
 th, td { padding: 9px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { background: var(--surface); position: sticky; top: 0; }

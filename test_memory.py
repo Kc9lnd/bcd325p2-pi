@@ -33,6 +33,54 @@ class MemoryTests(unittest.TestCase):
         self.addCleanup(lambda: self.assertFalse(wire.exchanges))
         return Scanner(wire)
 
+    def test_channel_overview_and_bulk_deletion_across_groups(self):
+        source = system_record("CNV", "County", "2", "5")
+        first = channel_reply("Fire").split(",")[1:]
+        second = channel_reply("EMS").split(",")[1:]
+        keep = channel_reply("Weather").split(",")[1:]
+        second[13] = "5"
+        keep[13] = "5"
+        groups = [(2, ["C", "Fire group", ".", "0", "0", "5", "1", "3", "3"]),
+                  (5, ["C", "Other group", ".", "0", "2", "0", "1", "6", "7"])]
+        rows = {"2": groups, "3": [(3, first)], "6": [(6, second), (7, keep)]}
+        radio = self.use_radio([("DCH,3", "DCH,OK"), ("DCH,6", "DCH,OK")])
+        radio.systems = Mock(return_value=[(1, source)])
+        radio.chain = Mock(side_effect=lambda command, start, *_: rows[start])
+        selection = {"system": 1}
+        overview = read_memory(radio, selection, overview=True)
+        self.assertEqual(overview["section"], "channels")
+        self.assertEqual([(r["name"], r["group"]) for r in overview["rows"]],
+                         [("Fire", 2), ("EMS", 5), ("Weather", 5)])
+        operation = validate_operation({"action": "delete-channels", "selection": selection,
+                                        "values": {"rows": [3, 6]}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual([r["group"] for r in plan["rows"]], ["Fire group", "Other group"])
+        second[0] = "Changed"
+        with self.assertRaisesRegex(ScannerError, "changed after preview"):
+            apply_operation(radio, operation, plan)
+        second[0] = "EMS"
+
+        def remove(command, index):
+            original_set(command, index)
+            start = "3" if index == 3 else "6"
+            rows[start] = [(key, row) for key, row in rows[start] if key != index]
+
+        original_set = radio.set
+        radio.set = remove
+        self.assertEqual(apply_operation(radio, operation, plan)["action"], "delete-channels")
+        self.assertEqual([r["index"] for r in read_memory(radio, selection, overview=True)["rows"]], [7])
+        with self.assertRaisesRegex(ScannerError, "no longer in this system"):
+            prepare_operation(radio, operation)
+
+    def test_site_overview_reads_site_list_without_reading_frequencies(self):
+        radio = self.use_radio([])
+        radio.systems = Mock(return_value=[(1, system_record("P25S", "County"))])
+        radio.chain = Mock(return_value=[(2, site_reply("North").split(",")[1:])])
+        result = read_memory(radio, {"system": 1}, overview=True)
+        self.assertEqual(result["section"], "sites")
+        self.assertEqual(result["rows"], [{"index": 2, "name": "North", "quick_key": ".", "locked": False}])
+        radio.chain.assert_called_once_with("SIF", "2", "2", 11, 15)
+
     def test_copy_channels_skips_duplicates_and_preserves_channel_options(self):
         source = system_record("CNV", "Source", "2", "2")
         destination = system_record("CNV", "Destination", "11", "11")

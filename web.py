@@ -152,7 +152,7 @@ class Radio:
         if action == "quick-key-usage":
             return read_quick_key_usage(scanner)
         if action == "memory":
-            return read_memory(scanner, system)
+            return read_memory(scanner, system, overview=groups)
         if action == "site-band-plan":
             return read_band_plan(scanner, system)
         if action == "memory-preview":
@@ -394,7 +394,13 @@ class Handler(BaseHTTPRequestHandler):
             return radio.run("quick-key-usage"), {}
         if self.path == "/api/memory":
             raw = data.get("selection")
-            return radio.run("memory", selector(raw) if raw is not None else None), {}
+            selection = selector(raw) if raw is not None else None
+            overview = data.get("overview", False)
+            if not isinstance(overview, bool) or (overview and (selection is None or selection.keys() != {"system"})):
+                raise ValueError("Select one system to view its channels or sites")
+            if overview:
+                return radio.run("memory", selection, True), {}
+            return radio.run("memory", selection), {}
         if self.path == "/api/site-band-plan":
             return radio.run("site-band-plan", selector(data.get("selection"))), {}
         if self.path in {"/api/memory-preview", "/api/memory-save"}:
