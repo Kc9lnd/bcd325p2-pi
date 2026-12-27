@@ -184,7 +184,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; script-src 'self'; style-src 'self'; "
-                         "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+                         "connect-src 'self' https://api.github.com; frame-ancestors 'none'; base-uri 'none'")
         for key, value in headers.items():
             self.send_header(key, value)
         self.end_headers()

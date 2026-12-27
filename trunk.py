@@ -154,6 +154,8 @@ def read_color_code(raw):
     raw = raw.strip().upper()
     if raw == "SRCH":
         return raw
+    if re.fullmatch(r"100[0-9A-F]", raw):
+        return int(raw[-1], 16)
     if re.fullmatch(r"[0-9]{1,4}", raw):
         value = int(raw)
         if 0x1000 <= value <= 0x100F:

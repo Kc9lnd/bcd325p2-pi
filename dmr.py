@@ -36,13 +36,15 @@ def read_sites(radio, system_index):
 def row_from_reply(channel_index, reply):
     if len(reply) not in (11, 12):
         raise ScannerError(f"TFQ: unexpected MotoTRBO field count ({len(reply)}) at memory index {channel_index}")
-    code, lcn, color = reply[0], reply[1].strip(), reply[-1].strip().upper()
+    # Some replies omit the reserved slot before color and end in an empty field.
+    color_field = reply[10] if len(reply) == 12 and not reply[11].strip() else reply[-1]
+    code, lcn, color = reply[0], reply[1].strip(), color_field.strip().upper()
     if not re.fullmatch(r"[0-9]{8}", code) or not re.fullmatch(r"[0-9]{1,4}", lcn) or int(lcn) > 4094:
         raise ScannerError(f"TFQ: frequency or LCN unavailable at memory index {channel_index}")
     try:
         color = read_color_code(color)
     except ScannerError as error:
-        raise ScannerError(f"TFQ: color code unavailable at memory index {channel_index}") from error
+        raise ScannerError(f"TFQ: color code unavailable at memory index {channel_index} (scanner reported {color or 'blank'})") from error
     return {"index": channel_index, "mhz": display_mhz(code), "lcn": int(lcn), "color": color}
 
 

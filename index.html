@@ -15,9 +15,14 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.14.0</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.14.1</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
+      <div class="actions">
+        <button id="check-update" type="button">Check for updates</button>
+        <a id="update-release" href="https://github.com/Kc9lnd/bcd325p2-pi/releases/latest" hidden>View release on GitHub</a>
+      </div>
+      <p id="update-status" class="feedback" role="status"></p>
     </header>
 
     <section class="import live-panel" aria-labelledby="live-title">

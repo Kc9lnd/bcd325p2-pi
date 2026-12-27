@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import profiles
 from scanner import ScannerError
@@ -94,6 +94,42 @@ class ProfileTests(unittest.TestCase):
         backup, = Path(self.backups.name).glob("*.json")
         self.assertIn(str(backup), str(raised.exception))
         self.radio.allocate.assert_not_called()
+
+    def test_dmr_color_is_retried_and_lockout_is_written_separately(self):
+        radio = Mock()
+        frequency = ["09353500", "29", "1", "", "", "", "", "15"]
+        reply = ["09353500", "29", "0", "-1", "-1", "20", "21", "", "", "", "", ""]
+        radio.ask.side_effect = [reply, [*reply[:-1], "4111"],
+                                [*reply[:2], "1", *reply[3:-1], "100F"]]
+        profiles.write_dmr_frequency(radio, "22", "20", "21", frequency)
+        self.assertEqual(radio.set.call_args_list, [
+            call("TFQ", "22", "09353500", "29", "", "", "", "", "", "15"),
+            call("TFQ", "22", "", "", "", "", "", "", "", "4111"),
+            call("TFQ", "22", "", "", "1", "", "", "", "", ""),
+        ])
+
+    def test_dmr_check_removes_probe_and_preserves_original_systems_on_failure(self):
+        system = self.incoming["systems"][0]
+        system["type"] = "TRBO"
+        system["settings"][1] = ""
+        system["trunk"] = ["1"] + [""] * 24
+        system["containers"] = {
+            "sites": [{"settings": ["DMR site", "."] + [""] * 17, "band": [],
+                       "rows": [["09353500", "29", "0", "", "", "", "", "15"]]}],
+            "talkgroups": [],
+        }
+        self.incoming["checksum"] = profiles.content_signature(
+            {key: value for key, value in self.incoming.items() if key != "checksum"})
+        plan = self.preview()
+        self.radio.allocate.side_effect = ["20", "21", "22"]
+        self.radio.synchronized = True
+        with patch.object(profiles, "write_dmr_frequency", side_effect=ScannerError("Color unavailable")):
+            with self.assertRaisesRegex(ScannerError, "Stopped before removing original systems"):
+                profiles.replacement(self.radio, FIRMWARE, self.incoming, plan["signature"])
+        self.assertEqual([item for item in self.radio.set.call_args_list if item.args[0] == "DSY"],
+                         [call("DSY", "20")])
+        backup, = Path(self.backups.name).glob("*.json")
+        self.assertEqual(json.loads(backup.read_text())["systems"], self.original["systems"])
 
     def test_wrong_format_checksum_or_target(self):
         with self.assertRaisesRegex(ValueError, "Download location profile"):

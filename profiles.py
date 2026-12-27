@@ -7,10 +7,11 @@ from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 
+from dmr import row_from_reply
 from memory import (BAND_PLANS, CONTAINERS, ROWS, SYSTEMS, band_rows, containers,
                     content_signature, copy_wire_fields, encode_band_row, get_rows,
                     read_details, site_copy_fields, site_frequency_fields, system_summary)
-from scanner import (AUDIO, MODES, SUPPORTED_MODELS, ScannerError, apply_channel_options,
+from scanner import (AUDIO, MODES, SUPPORTED_MODELS, Rejected, ScannerError, apply_channel_options,
                      display_mhz, frequency, name, read_channel_options)
 from trunk import TRN_FIELD_COUNT
 
@@ -304,6 +305,70 @@ def compare_fields(command, index, expected, actual):
         raise ScannerError(f"{command}: record {index} did not confirm its saved settings.")
 
 
+def write_dmr_frequency(radio, index, system, site, fields):
+    code, lcn, lockout, _, _, _, _, color = fields
+    alternative = str(0x1000 + int(color)) if color != "SRCH" else None
+    try:
+        # Use the same initial TFQ layout as the dedicated DMR editor.
+        radio.set("TFQ", index, code, lcn, "", "", "", "", "", color)
+    except Rejected:
+        if alternative is None:
+            raise
+        radio.set("TFQ", index, code, lcn, "", "", "", "", "", alternative)
+        alternative = None
+    reply = radio.ask("TFQ", index, minimum=11)
+    if reply[5:7] != [str(system), str(site)]:
+        raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
+    if reply[0] != code or not reply[1].isdigit() or int(reply[1]) != int(lcn):
+        raise ScannerError(f"TFQ: frequency or LCN did not confirm at memory index {index}.")
+    if alternative is not None:
+        try:
+            confirmed = str(row_from_reply(index, reply)["color"]) == color
+        except ScannerError:
+            confirmed = False
+        if not confirmed:
+            # Some firmware reports a 4096-based numeric color. Try that value by itself.
+            radio.set("TFQ", index, "", "", "", "", "", "", "", alternative)
+            reply = radio.ask("TFQ", index, minimum=11)
+    if reply[5:7] != [str(system), str(site)]:
+        raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
+    if reply[2] != lockout:
+        radio.set("TFQ", index, "", "", lockout, "", "", "", "", "")
+        reply = radio.ask("TFQ", index, minimum=11)
+    if reply[5:7] != [str(system), str(site)]:
+        raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
+    compare_fields("TFQ", index, fields, frequency_fields("dmr_frequency", index, reply))
+
+
+def preflight_dmr(radio, incoming, roster):
+    samples = {}
+    for system in incoming:
+        kind = system["type"]
+        if kind not in ("DMR", "TRBO"):
+            continue
+        rows = samples.setdefault(kind, {})
+        for site in system["containers"]["sites"]:
+            for row in site["rows"]:
+                rows.setdefault(row[7], row)
+    for kind, rows in samples.items():
+        probe = radio.allocate("CSY", kind, 0)
+        if int(probe) in {index for index, _ in roster}:
+            raise ScannerError("CSY returned an index already occupied by a saved system.")
+        try:
+            if rows:
+                for row in rows.values():
+                    site = radio.allocate("AST", probe, "")
+                    radio.set("SIF", site, "DMR write check", ".", "", "1", *[""] * 15)
+                    index = radio.allocate("ACC", site)
+                    write_dmr_frequency(radio, index, probe, site, row)
+        finally:
+            if radio.synchronized:
+                radio.set("DSY", probe)
+    if samples and [(index, row[:2]) for index, row in radio.systems()] != [
+            (index, row[:2]) for index, row in roster]:
+        raise ScannerError("The scanner system list did not match after the DMR check.")
+
+
 def write_system(radio, system):
     kind = system["type"]
     index = radio.allocate("CSY", kind, 0)
@@ -350,6 +415,18 @@ def write_system(radio, system):
             row_command, allocate, _, minimum, parent, group = ROWS[row_kind]
             for row in item["rows"]:
                 row_index = radio.allocate(allocate, key)
+                if row_kind == "dmr_frequency":
+                    try:
+                        write_dmr_frequency(radio, row_index, index, key, row)
+                    except (ScannerError, OSError) as error:
+                        if radio.synchronized:
+                            try:
+                                radio.set("DCH", row_index)
+                            except (ScannerError, OSError) as cleanup_error:
+                                raise ScannerError(f"{error} Could not remove the new frequency: "
+                                                   f"{cleanup_error}") from error
+                        raise
+                    continue
                 radio.set(row_command, row_index, *row)
                 reply = radio.ask(row_command, row_index, minimum=minimum)
                 if reply[parent] != str(index) or reply[group] != str(key):
@@ -405,18 +482,11 @@ def replacement(radio, firmware, profile, confirmed=None):
     if not isinstance(confirmed, str) or confirmed != plan["signature"]:
         raise ScannerError("The profile or scanner system list changed. Preview the replacement again.")
     backup = save_backup(capture(radio, firmware, roster))
-    incoming_dmr = {system["type"] for system in profile["systems"]} & {"DMR", "TRBO"}
-    existing_types = {record[0] for _, record in roster}
-    if incoming_dmr and not existing_types.intersection({"DMR", "TRBO"}):
-        # Verify that DMR creation is available before removing any original system.
-        try:
-            probe = radio.allocate("CSY", sorted(incoming_dmr)[0], 0)
-            radio.set("DSY", probe)
-            if [(key, row[:2]) for key, row in radio.systems()] != [(key, row[:2]) for key, row in roster]:
-                raise ScannerError("The scanner system list did not match after the DMR check.")
-        except (ScannerError, OSError) as error:
-            raise ScannerError(f"Stopped before deleting original systems. Check the DMR upgrade "
-                               f"and available memory. Recovery profile: {backup}. {error}") from error
+    try:
+        preflight_dmr(radio, profile["systems"], roster)
+    except (ScannerError, OSError) as error:
+        raise ScannerError(f"Stopped before removing original systems during the DMR write check. "
+                           f"Recovery profile: {backup}. {error}") from error
     written = 0
     try:
         for index, _ in roster:

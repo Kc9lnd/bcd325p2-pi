@@ -146,13 +146,13 @@ With `--no-login`, anyone who can reach the app can use the scanner controls wit
 
 ## First steps in the browser
 
-Keep the terminal running while using the programmer. Press Ctrl+C to stop the app. The app version appears next to the detected model, and **Check scanner** shows the radio firmware, detected USB port, and baud rate. The web app returns the radio to Scan after programming.
+Keep the terminal running while using the programmer. Press Ctrl+C to stop the app. The app version appears next to the detected model, and **Check scanner** shows the radio firmware, detected USB port, and baud rate. The web app returns the radio to Scan after programming. The browser checks GitHub for the latest published release when the page opens. Use **Check for updates** near the version to run the check again and open the release notes.
 
 ### Switching locations with a saved profile
 
 1. Open **Manage scanner memory → Location profiles**. Choose **Download location profile** and save the JSON with a name you recognize, such as `home.json`. Repeat for each setup you want to keep.
 2. To switch setups, open the desired location profile and select **Preview replacement**. Review the systems that will be removed and the systems, sites, frequencies, channels, and talkgroups that will be loaded.
-3. Type `REPLACE SCAN SYSTEMS` and select **Replace scan systems**. Keep the USB cable connected while it runs. The programmer saves a recovery file under `~/.uniden-programmer/backups/` on the computer running `web.py` before it erases the existing systems. The completion or interruption message gives the file path. An interrupted write can leave partial programming. You can select the recovery file and preview it to restore the previous setup.
+3. Type `REPLACE SCAN SYSTEMS` and select **Replace scan systems**. Keep the USB cable connected while it runs. The programmer saves a recovery file under `~/.uniden-programmer/backups/` on the computer running `web.py` before it erases the existing systems. When the incoming profile contains DMR, it also checks that the scanner can write and verify its color codes before deleting the saved systems. The completion or interruption message gives the file path. An interrupted write can leave partial programming. You can select the recovery file and preview it to restore the previous setup.
 
 A location profile restores supported scan systems and their groups, site data, band plans, channel and talkgroup options, and quick key assignments and states. It requires the same scanner model. Device-wide settings, including the startup message, weather alerts, and Fire Tone-Out, stay on the scanner. The programmer stops before erasing if the current systems cannot be backed up, including systems the scanner reports as protected or unsupported. Use a file from **Download location profile**. CSVs and older **Export channels** snapshots lack settings required for replacement.
 

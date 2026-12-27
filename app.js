@@ -16,6 +16,51 @@ function showStatus(target, message, error = false) {
   target.dataset.tone = error ? "error" : "normal";
 }
 
+const updateButton = element("check-update");
+const updateStatus = element("update-status");
+const updateRelease = element("update-release");
+const latestReleaseApi = "https://api.github.com/repos/Kc9lnd/bcd325p2-pi/releases/latest";
+
+function versionParts(tag) {
+  const match = /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag);
+  if (!match) throw new Error("Unrecognized release version");
+  return match.slice(1).map(Number);
+}
+
+async function checkUpdate({ silent = false } = {}) {
+  if (updateButton.disabled) return;
+  updateButton.disabled = true;
+  if (!silent) showStatus(updateStatus, "Checking GitHub…");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(latestReleaseApi, {
+      credentials: "omit",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error("GitHub unavailable");
+    const { tag_name: tag } = await response.json();
+    const installed = document.querySelector(".app-version").textContent.trim().replace(/^App /, "");
+    const current = versionParts(installed);
+    const latest = versionParts(tag);
+    const changed = latest.findIndex((part, index) => part !== current[index]);
+    const available = changed !== -1 && latest[changed] > current[changed];
+    updateRelease.href = `https://github.com/Kc9lnd/bcd325p2-pi/releases/tag/${tag}`;
+    updateRelease.hidden = silent && !available;
+    showStatus(updateStatus, available ? `Update available · ${tag}`
+      : silent ? "" : changed === -1 ? `You’re up to date · ${installed}`
+        : `Installed ${installed} · Latest GitHub release ${tag}`);
+  } catch {
+    if (!silent) showStatus(updateStatus, "Could not check GitHub. Try again when you’re online.", true);
+  } finally {
+    clearTimeout(timer);
+    updateButton.disabled = false;
+  }
+}
+
+updateButton.addEventListener("click", () => checkUpdate());
+void checkUpdate({ silent: true });
+
 async function request(action, data = {}) {
   const controller = action === "live-display" ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
