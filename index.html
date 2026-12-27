@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.13.4</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.13.5</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
     </header>
@@ -341,6 +341,7 @@
       <div class="actions" id="mem-system-actions" hidden>
         <button type="button" id="mem-system-settings">Edit system settings</button>
         <button type="button" id="mem-system-rename">Rename system</button>
+        <button type="button" id="mem-copy-groups-button" hidden>Copy talkgroup groups</button>
         <button type="button" id="mem-system-delete" class="danger">Preview system deletion</button>
         <button type="button" id="mem-edit-site-keys" hidden>Edit site quick keys</button>
       </div>
@@ -379,6 +380,22 @@
           <tbody id="mem-rows"></tbody>
         </table>
       </div>
+
+      <form id="mem-copy-groups" class="preview" hidden aria-labelledby="mem-copy-groups-title">
+        <h3 id="mem-copy-groups-title">Copy talkgroup groups</h3>
+        <label>Destination system <select id="mem-copy-groups-system" required></select></label>
+        <div class="table-scroll" tabindex="0" aria-label="Source talkgroup groups">
+          <table>
+            <thead><tr><th scope="col"><label><input type="checkbox" id="mem-copy-groups-all"> All</label></th>
+              <th scope="col">Source group</th><th scope="col">Memory index</th></tr></thead>
+            <tbody id="mem-copy-groups-rows"></tbody>
+          </table>
+        </div>
+        <div class="actions">
+          <button class="primary" type="submit">Preview group copy</button>
+          <button type="button" id="mem-copy-groups-cancel">Cancel</button>
+        </div>
+      </form>
 
       <form id="mem-copy" class="preview" hidden aria-labelledby="mem-copy-title">
         <h3 id="mem-copy-title">Copy selected entries</h3>

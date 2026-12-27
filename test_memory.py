@@ -148,6 +148,56 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(apply_operation(radio, operation, plan),
                          {"action": "copy-rows", "title": "Fire Dispatch", "copied": 1})
 
+    def test_copy_multiple_talkgroup_groups_keeps_names_and_skips_duplicates(self):
+        source = system_record("P25S", "Source")
+        destination = system_record("P25S", "Destination")
+        fire = ["Fire", "1001", "0", "0", "0", "0", "0", "0", "1", "2"]
+        roads = ["Roads", "2001", "0", "0", "0", "0", "0", "0", "1", "5"]
+        moved = roads[:8] + ["10", "12"]
+        radio = self.use_radio([
+            ("AGT,10", "AGT,12"),
+            ("GIN,12,County Roads,.,0,,,,", "GIN,OK"),
+            ("GIN,12", "GIN,T,County Roads,.,0,0,0,10,0,0"),
+            ("ACT,12", "ACT,13"),
+            ("TIN,13,Roads,2001,0,0,0,0,,,,,,", "TIN,OK"),
+            ("TIN,13", "TIN," + ",".join(moved)),
+        ])
+        radio.systems = Mock(return_value=[(1, source), (10, destination)])
+        groups = {
+            "2": [(2, ["T", "County Fire", ".", "0", "0", "5", "1", "3", "3"]),
+                  (5, ["T", "County Roads", ".", "0", "2", "0", "1", "6", "6"])],
+            "3": [(3, fire)], "6": [(6, roads)],
+            "11": [(11, ["T", "County Fire", ".", "0", "0", "0", "10", "14", "14"])],
+            "14": [(14, fire[:8] + ["10", "11"])],
+        }
+        radio.chain = Mock(side_effect=lambda command, start, *_: groups[start])
+        ask = radio.ask
+
+        def read(command, *args, **kwargs):
+            if command != "TRN":
+                return ask(command, *args, **kwargs)
+            reply = [""] * 29
+            reply[20:22] = ["2", "5"] if args == (1,) else ["11", "11"]
+            reply[24] = "0"
+            return reply
+
+        radio.ask = read
+        operation = validate_operation({"action": "copy-groups", "selection": {"system": 1},
+                                        "values": {"groups": [2, 5], "system": 10}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["groups"], [
+            {"source": 2, "title": "County Fire", "group": 11, "copies": 0, "skipped": 1},
+            {"source": 5, "title": "County Roads", "group": None, "copies": 1, "skipped": 0},
+        ])
+        self.assertEqual(len(radio.port.exchanges), 6)
+        groups["11"][0][1][1] = "Changed after preview"
+        with self.assertRaisesRegex(ScannerError, "changed after preview"):
+            apply_operation(radio, operation, plan)
+        self.assertEqual(len(radio.port.exchanges), 6)
+        groups["11"][0][1][1] = "County Fire"
+        self.assertEqual(apply_operation(radio, operation, plan),
+                         {"action": "copy-groups", "title": "Destination", "created": 1, "copied": 1})
+
     def test_unrecognized_saved_system_type_is_visible_for_viewing(self):
         radio = self.use_radio([])
         radio.systems = Mock(return_value=[(10, system_record("OTHER", "New type"))])

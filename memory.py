@@ -1,6 +1,7 @@
 """Browse and modify selected scanner memory records."""
 from decimal import Decimal
 from hashlib import sha256
+from collections import Counter
 import json
 import re
 
@@ -448,7 +449,7 @@ def delete_plan(radio, selected, record):
 
 def validate_operation(data):
     fields(data, "Operation", ("action", "selection"), ("values",))
-    if data["action"] not in ("delete", "delete-frequencies", "rename", "save-row", "save-details", "save-band-plan", "save-site-keys", "copy-rows"):
+    if data["action"] not in ("delete", "delete-frequencies", "rename", "save-row", "save-details", "save-band-plan", "save-site-keys", "copy-rows", "copy-groups"):
         raise ValueError("Unknown memory operation")
     result = {"action": data["action"], "selection": selector(data["selection"])}
     if result["action"] == "delete-frequencies":
@@ -461,6 +462,15 @@ def validate_operation(data):
         if len(rows) < 2 or len(rows) != len(set(rows)):
             raise ValueError("Select at least two distinct frequencies")
         result["values"] = {"rows": rows}
+    elif result["action"] == "copy-groups":
+        if result["selection"].keys() != {"system"}:
+            raise ValueError("Choose a source system for the group copy")
+        values = data.get("values")
+        fields(values, "Copy talkgroup groups", ("groups", "system"), ())
+        groups = [memory_index(key) for key in entries(values["groups"], "Groups to copy", 20)]
+        if len(groups) != len(set(groups)):
+            raise ValueError("Select each group only once")
+        result["values"] = {"groups": groups, "system": memory_index(values["system"])}
     elif result["action"] == "copy-rows":
         selected = result["selection"]
         if selected.get("section") not in ("channels", "talkgroups") or "container" not in selected or "row" in selected:
@@ -676,22 +686,27 @@ def copy_identity(command, row):
     return (wire_id, slot if slot in ("1", "2") else "ANY")
 
 
+def copy_destination(radio, source_id, source, target_id, section):
+    destination = get_system(radio, target_id)
+    if source[0] != destination[0]:
+        raise ValueError("Choose a destination with the same system type")
+    if system_summary(target_id, destination)["protected"]:
+        raise ScannerError("The destination system is protected or did not report its protection status")
+    if section == "talkgroups" and source[0] in ("P25S", "P25F", "MOT", "EDC"):
+        format_index = 3 if source[0] == "EDC" else TRN_ID_FORMAT
+        source_format = radio.ask("TRN", source_id, minimum=TRN_FIELD_COUNT)[format_index]
+        target_format = radio.ask("TRN", target_id, minimum=TRN_FIELD_COUNT)[format_index]
+        if source_format != target_format:
+            raise ValueError("Choose a destination that uses the same talkgroup ID format")
+    return destination
+
+
 def copy_selection(radio, operation, source):
     selected, options = operation["selection"], operation["values"]
     section = selected["section"]
-    destination = get_system(radio, options["system"])
-    if source[0] != destination[0]:
-        raise ValueError("Choose a destination with the same system type")
-    if system_summary(options["system"], destination)["protected"]:
-        raise ScannerError("The destination system is protected or did not report its protection status")
+    destination = copy_destination(radio, selected["system"], source, options["system"], section)
     if (selected["system"], selected["container"]) == (options["system"], options.get("group")):
         raise ValueError("Choose a different destination group")
-    if section == "talkgroups" and source[0] in ("P25S", "P25F", "MOT", "EDC"):
-        format_index = 3 if source[0] == "EDC" else TRN_ID_FORMAT
-        source_format = radio.ask("TRN", selected["system"], minimum=TRN_FIELD_COUNT)[format_index]
-        target_format = radio.ask("TRN", options["system"], minimum=TRN_FIELD_COUNT)[format_index]
-        if source_format != target_format:
-            raise ValueError("Choose a destination that uses the same talkgroup ID format")
     source_group, source_data, kind = get_item(
         containers(radio, selected["system"], source, section), selected["container"], "source group")
     target_groups = containers(radio, options["system"], destination, section)
@@ -735,6 +750,64 @@ def copy_selection(radio, operation, source):
             "signature": content_signature([selected, source[:2], source_data, signed_rows,
                                             options, destination[:2], dest_data, target_rows, total])}
     return plan, work, kind
+
+
+
+def copy_group_selection(radio, operation, source):
+    source_id = operation["selection"]["system"]
+    target_id = operation["values"]["system"]
+    if source_id == target_id or "talkgroups" not in CONTAINERS[source[0]]:
+        raise ValueError("Choose two different systems that contain talkgroup groups")
+    destination = copy_destination(radio, source_id, source, target_id, "talkgroups")
+    available = list(containers(radio, source_id, source, "talkgroups"))
+    selected = [get_item(available, index, "source talkgroup group") for index in operation["values"]["groups"]]
+    named = [(checked_name(record[1]), key, record, kind) for key, record, kind in selected]
+    source_counts = Counter(title.casefold() for title, *_ in named)
+    target_groups = list(containers(radio, target_id, destination, "talkgroups"))
+    target_rows = {key: list(get_rows(radio, target_id, key, record, kind))
+                   for key, record, kind in target_groups}
+    planned, work, source_rows = [], [], {}
+    for title, key, record, kind in named:
+        matching = [index for index, data, _ in target_groups if data[1].strip().casefold() == title.casefold()]
+        if matching and (len(matching) > 1 or source_counts[title.casefold()] > 1):
+            raise ValueError(f"Multiple groups are named “{title}”. Copy their entries individually to choose the destination.")
+        group = matching[0] if matching else None
+        rows = list(get_rows(radio, source_id, key, record, kind))
+        source_rows[key] = rows
+        occupied = {copy_identity("TIN", row) for _, row in target_rows.get(group, [])}
+        pending = []
+        for _, row in rows:
+            identity = copy_identity("TIN", row)
+            if identity not in occupied:
+                pending.append(row)
+                occupied.add(identity)
+        planned.append({"source": key, "title": title, "group": group,
+                        "copies": len(pending), "skipped": len(rows) - len(pending)})
+        work.append((kind, pending))
+    new_groups = sum(item["group"] is None for item in planned)
+    copies = sum(item["copies"] for item in planned)
+    if len(target_groups) + new_groups > 20:
+        raise ValueError("The copy would exceed 20 groups in the destination system. Select fewer groups.")
+    if sum(map(len, target_rows.values())) + copies > 500:
+        raise ValueError("The copy would exceed 500 talkgroups in the destination system. Select fewer groups.")
+    plan = {"action": "copy-groups", "title": destination[1], "groups": planned,
+            "new_groups": new_groups, "copies": copies,
+            "signature": content_signature([operation, source[:2], destination[:2], selected,
+                                            source_rows, target_groups, target_rows])}
+    return plan, work
+
+
+def create_copy_group(radio, system, title):
+    group = radio.allocate("AGT", system)
+    try:
+        radio.set("GIN", group, title, ".", 0, "", "", "", "")
+        saved = radio.ask("GIN", group, minimum=7)
+        if saved[0] != "T" or saved[1].strip() != title or saved[6] != str(system):
+            raise ScannerError("GIN: new talkgroup name, type, or parent did not match readback")
+    except (ScannerError, OSError) as error:
+        raise ScannerError(f"Group index {group} may have been created. Reload the destination "
+                           f"before retrying. ({error})") from error
+    return group
 
 
 def copy_wire_fields(radio, command, row):
@@ -783,6 +856,8 @@ def prepare_operation(radio, operation):
     if system_summary(selected["system"], record)["protected"]:
         raise ScannerError("The system is protected or did not report its protection status.")
     action = operation["action"]
+    if action == "copy-groups":
+        return copy_group_selection(radio, operation, record)[0]
     if action == "copy-rows":
         return copy_selection(radio, operation, record)[0]
     if action == "save-site-keys":
@@ -947,18 +1022,30 @@ def apply_operation(radio, operation, expected):
             raise ScannerError("The scanner data changed after preview. Review a new preview before writing.")
         group = plan["group"]
         if group is None:
-            system = operation["values"]["system"]
-            group = radio.allocate("AGT", system)
-            try:
-                radio.set("GIN", group, plan["title"], ".", 0, "", "", "", "")
-                saved = radio.ask("GIN", group, minimum=7)
-                if saved[0] != "T" or saved[1].strip() != plan["title"] or saved[6] != str(system):
-                    raise ScannerError("GIN: new talkgroup name, type, or parent did not match readback")
-            except (ScannerError, OSError) as error:
-                raise ScannerError(f"Group index {group} may have been created. Reload the destination "
-                                   f"before retrying. ({error})") from error
+            group = create_copy_group(radio, operation["values"]["system"], plan["title"])
         apply_copy(radio, work, kind, group)
         return {"action": "copy-rows", "title": plan["title"], "copied": len(work)}
+    if operation["action"] == "copy-groups":
+        source_id = operation["selection"]["system"]
+        source = get_system(radio, source_id)
+        if system_summary(source_id, source)["protected"]:
+            raise ScannerError("The source system is protected or did not report its protection status")
+        plan, work = copy_group_selection(radio, operation, source)
+        if plan != expected:
+            raise ScannerError("The scanner data changed after preview. Review a new preview before writing.")
+        completed = 0
+        for item, (kind, rows) in zip(plan["groups"], work):
+            try:
+                group = item["group"]
+                if group is None:
+                    group = create_copy_group(radio, operation["values"]["system"], item["title"])
+                apply_copy(radio, rows, kind, group)
+            except (ScannerError, OSError) as error:
+                raise ScannerError(f"Finished {completed} of {len(work)} groups. "
+                                   f"Stopped at “{item['title']}”. Reload the destination. ({error})") from error
+            completed += 1
+        return {"action": "copy-groups", "title": plan["title"],
+                "created": plan["new_groups"], "copied": plan["copies"]}
     plan = prepare_operation(radio, operation)
     if plan != expected:
         raise ScannerError("The scanner data changed after preview. Review a new preview before writing.")
