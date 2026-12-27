@@ -158,7 +158,7 @@ If the app verifies all installed systems but reports unconfirmed quick key stat
 
 A location profile restores supported scan systems and their groups, site data, band plans, channel and talkgroup options, and quick key assignments and states. It requires the same scanner model. Device-wide settings, including the startup message, weather alerts, and Fire Tone-Out, stay on the scanner. The programmer stops before erasing if the current systems cannot be backed up, including systems the scanner reports as protected or unsupported. Use a file from **Download location profile**. CSVs and older **Export channels** snapshots lack settings required for replacement.
 
-**Export channels** downloads a JSON snapshot. To add channels, open a CSV from Files, paste CSV text, or select **Load example CSV**. Enter a system name, select **Preview channels**, then review and confirm **Write new system to scanner**.
+**Export channels** downloads a JSON snapshot. To add channels, open a CSV from Files, paste CSV text, or select **Load example CSV**. Enter a system name and optionally a system quick key from 0 to 99, select **Preview channels**, then review and confirm **Write new system to scanner**.
 
 ## Export existing conventional memory from the terminal
 
@@ -209,7 +209,7 @@ If the scanner refuses a direct site quick-key write, choose the desired key und
 
 Live refresh pauses when the tab is in the background or during a programming operation. Clear **Live refresh** to leave the last screen displayed. If another service is using the serial port, pause that service before using the panel.
 
-Under **Scanner display and controls**, use **Read enabled keys** to see the system and site quick keys that are on across all ten pages. The list stays visible while the scanner display cycles and updates when you use **Turn on** or **Turn off**. Use **Refresh enabled keys** after making changes with the keypad or on the scanner.
+Under **Scanner display and controls**, use **Read enabled keys** to see the system and site quick keys that are on across all ten pages. Each enabled key lists the saved systems or the parent systems of sites assigned to it. The list stays visible while the scanner display cycles and updates when you use **Turn on** or **Turn off**. Use **Refresh enabled keys** after making changes with the keypad or on the scanner.
 
 ## Import sites and talkgroups from RadioReference
 
@@ -278,7 +278,7 @@ Select **Preview new system**, then **Write new system to scanner** to save it. 
 
 Open **Manage scanner memory** and select **Read saved systems**. Choose a system to see its saved type below the picker, then choose a site or group to browse. Names, memory indices, and assigned quick keys help distinguish duplicates. The scanner assigns the type when it creates a system. Use **Add a system with a different type** to start adding a separate system. For an EDACS Wide/Narrow system, the site mode is editable under **Edit site settings**.
 
-To copy several sites, select the source system and choose **Copy sites**. Check the sites, choose another system of the same type, then select **Preview site copy**. The app preserves the site names, frequency settings, quick keys, and supported site settings and band plans. It skips a site when the destination already has a site with that name. Review shared quick keys in the preview if you want the sites to toggle independently. EDACS SCAT uses a single fixed site.
+To copy several sites, select the source system and choose **Copy sites**. Check the sites, choose an existing system of the same type or select **Create a new system** and enter its name, then select **Preview site copy**. A new destination uses the source system type and starts in ID Search with the selected sites. The app preserves the site names, frequency settings, quick keys, and supported site settings and band plans. It skips a site when the destination already has a site with that name. Review shared quick keys in the preview if you want the sites to toggle independently. EDACS SCAT uses a single fixed site.
 
 To copy several talkgroup groups together, select the source system and choose **Copy talkgroup groups**. Check the groups you want, choose another system of the same type, and select **Preview group copy**. The app keeps the source group names when it creates groups. A unique same-named destination group receives only talkgroups it does not already contain. If several matching names make the destination ambiguous, select the destination explicitly using the individual entry copy.
 

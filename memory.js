@@ -31,6 +31,13 @@ let memView = null;
 let memKnownSystems = [];
 const memCopyGroups = element("mem-copy-groups");
 const memCopyGroupsSystem = element("mem-copy-groups-system");
+const memCopyNewSystem = element("mem-copy-new-system");
+
+function memSyncNewCopySystem() {
+  const create = memCopyGroupsSystem.value === "new";
+  element("mem-copy-new-system-field").hidden = !create;
+  memCopyNewSystem.disabled = !create;
+}
 const memCopyGroupsRows = element("mem-copy-groups-rows");
 const memCopyGroupsAll = element("mem-copy-groups-all");
 let memCopySection = null;
@@ -485,7 +492,7 @@ function memOpenBulkCopy(section) {
   const source = memSelection("system");
   const choices = memKnownSystems.filter(system =>
     system.index !== source.system && system.type === memView.system.type && !system.protected);
-  if (!choices.length) {
+  if (!sites && !choices.length) {
     showStatus(memStatus, `Create or load another system of the same type to copy ${plural} into.`, true);
     return;
   }
@@ -501,7 +508,10 @@ function memOpenBulkCopy(section) {
     element("mem-copy-groups-source-heading").textContent = `Source ${singular}`;
     element("mem-copy-groups-preview").textContent = `Preview ${singular} copy`;
     memOptions(memCopyGroupsSystem, "Choose destination system",
-      choices.map(system => new Option(memSystemLabel(system), system.index)));
+      [...(sites ? [new Option("Create a new system", "new")] : []),
+        ...choices.map(system => new Option(memSystemLabel(system), system.index))]);
+    memCopyNewSystem.value = "";
+    memSyncNewCopySystem();
     const rows = document.createDocumentFragment();
     for (const group of containers) {
       const row = document.createElement("tr");
@@ -540,7 +550,11 @@ memCopyGroupsRows.addEventListener("change", () => {
   memCopyGroupsAll.indeterminate = count > 0 && count < checks.length;
   memClearPreview();
 });
-memCopyGroupsSystem.addEventListener("change", memClearPreview);
+memCopyGroupsSystem.addEventListener("change", () => {
+  memSyncNewCopySystem();
+  memClearPreview();
+});
+memCopyNewSystem.addEventListener("input", memClearPreview);
 element("mem-copy-groups-cancel").addEventListener("click", memCloseEditor);
 
 memCopyGroups.addEventListener("submit", event => {
@@ -552,8 +566,10 @@ memCopyGroups.addEventListener("submit", event => {
     showStatus(memStatus, `Select at least one ${section === "sites" ? "site" : "talkgroup group"} to copy.`, true);
     return;
   }
+  const destination = memCopyGroupsSystem.value === "new"
+    ? {new_system: memCopyNewSystem.value.trim()} : {system: Number(memCopyGroupsSystem.value)};
   memRequestPreview({action: `copy-${section}`, selection: memSelection("system"),
-    values: {system: Number(memCopyGroupsSystem.value), [section]: keys}});
+    values: {...destination, [section]: keys}});
 });
 
 function memSyncCopyGroup() {
@@ -977,7 +993,9 @@ function memRequestPreview(operation) {
         "This action cannot be undone in the app.";
     } else if (plan.action === "copy-sites") {
       const skipped = plan.sites.length - plan.copies;
-      element("mem-summary").textContent = `Copy ${plan.copies} site(s) to ${plan.title}. ${skipped} skipped by name.`;
+      element("mem-summary").textContent = plan.new_system
+        ? `Create “${plan.title}” in ID Search mode and copy ${plan.copies} site(s).`
+        : `Copy ${plan.copies} site(s) to ${plan.title}. ${skipped} skipped by name.`;
       for (const site of plan.sites) {
         const label = `${site.title} · index ${site.source}`;
         if (site.skipped) {
@@ -1059,7 +1077,8 @@ memApply.addEventListener("click", async () => {
       if (plan.action === "copy-sites") {
         const result = await response.json();
         memCloseEditor();
-        showStatus(memStatus, `Copied and verified ${result.copied} site(s) in ${result.title}.`);
+        showStatus(memStatus, `Copied and verified ${result.copied} site(s) in ${result.title}.` +
+          (result.created ? " Select Read saved systems to find the new system." : ""));
         return;
       }
       if (plan.action === "copy-groups") {
@@ -1231,7 +1250,9 @@ function memCreatePayload(type) {
       const value = input.disabled ? "" : input.type === "checkbox" ? (input.checked ? "true" : "") : input.value.trim();
       return '"' + value.replaceAll('"', '""') + '"';
     }).join(","));
-    return {system, csv: [headers.join(","), ...lines].join("\n")};
+    const quickKey = memCreateForm.elements.namedItem("quick_key").value;
+    return {system, quick_key: quickKey === "" ? null : Number(quickKey),
+      csv: [headers.join(","), ...lines].join("\n")};
   }
 
   const sites = Array.from(memCreateLists.site.children).filter(row => !row.disabled).map(row => ({
@@ -1293,7 +1314,8 @@ function memRenderCreatePreview(type, result) {
     for (const channel of result.channels) {
       appendRow(rows, ["Channel", channel.name, `${channel.group} · ${memRowDetails(channel)}`]);
     }
-    summary = `${result.system} · ${result.channels.length} channel(s) in ${result.groups} group(s)`;
+    summary = `${result.system} · ${result.channels.length} channel(s) in ${result.groups} group(s)` +
+      (result.quick_key == null ? "" : ` · Quick key ${result.quick_key}`);
   } else {
     const settings = [];
     if (result.type !== "EDS") settings.push(result.id_search ? "ID Search" : "ID Scan");

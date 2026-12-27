@@ -116,6 +116,23 @@ class Radio:
     def programming_action(scanner, firmware, action, system, groups):
         if action == "site-quick-key":
             return scanner.site_quick_key(system, groups)
+        if action == "named-quick-keys":
+            key, enabled = system
+            result = scanner.site_quick_key(key, enabled)
+            if not result["enabled_keys"]:
+                return {**result, "systems_by_key": {}}
+            try:
+                usage = read_quick_key_usage(scanner)
+            except (ScannerError, OSError):
+                return {**result, "system_names_incomplete": True}
+            names = {key: set() for key in result["enabled_keys"]}
+            for owner in usage["assignments"]:
+                assigned = int(owner["key"])
+                if assigned in names:
+                    names[assigned].add(owner["system_name"].strip())
+            return {**result, "systems_by_key": {key: sorted(labels, key=str.casefold)
+                                                for key, labels in names.items()},
+                    "system_names_incomplete": not usage["complete"]}
         if action == "export":
             return scanner.snapshot(firmware)
         if action == "profile-export":
@@ -163,6 +180,10 @@ class Radio:
         if action in ("p25-program", "trunk-program"):
             index = program_trunk(scanner, system)
             return {"system": system["name"], "index": index}
+        if isinstance(system, tuple):
+            system, quick_key = system
+            index = scanner.import_system(system, groups, quick_key=quick_key)
+            return {"system": system, "index": index, "quick_key": quick_key}
         index = scanner.import_system(system, groups)
         return {"system": system, "index": index}
 
@@ -316,6 +337,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Choose one volume level or one step.")
             return radio.run("live-volume", {"level": level, "step": step}), {}
         if self.path == "/api/enabled-quick-keys":
+            if data.get("include_systems") is True:
+                return radio.run("named-quick-keys", (None, None)), {}
             return radio.run("site-quick-key"), {}
         if self.path == "/api/site-quick-key":
             key, enabled = data.get("key"), data.get("enabled")
@@ -323,6 +346,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Enter a site quick key from 0 to 99.")
             if enabled is not None and type(enabled) is not bool:
                 raise ValueError("Choose On or Off for the quick key.")
+            if data.get("include_systems") is True:
+                return radio.run("named-quick-keys", (key, enabled)), {}
             return radio.run("site-quick-key", key, enabled), {}
         if self.path == "/api/export":
             snapshot = radio.run("export")
@@ -419,15 +444,19 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Enter a system name and choose a CSV file.")
         system = name(system)
         groups = parse_csv(io.StringIO(text.removeprefix("\ufeff"), newline=""))
+        quick_key = data.get("quick_key")
+        if quick_key is not None and (type(quick_key) is not int or not 0 <= quick_key <= 99):
+            raise ValueError("Choose a system quick key from 0 to 99.")
         if self.path == "/api/program":
-            return radio.run("program", system, groups), {}
+            destination = system if quick_key is None else (system, quick_key)
+            return radio.run("program", destination, groups), {}
 
         channels = [
             {"group": group, "name": channel.label, "mhz": display_mhz(channel.frequency),
              "modulation": channel.modulation, "audio": channel.audio, **channel.options}
             for group, entries in groups.items() for channel in entries
         ]
-        return {"system": system, "groups": len(groups), "channels": channels}, {}
+        return {"system": system, "groups": len(groups), "channels": channels, "quick_key": quick_key}, {}
 
 
 def desktop_browser_environment():

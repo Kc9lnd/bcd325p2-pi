@@ -447,20 +447,25 @@ class Scanner:
             raise ScannerError(f"{command}: unexpected memory index {fields!r}")
         return fields[0]
 
-    def import_system(self, system_name, groups):
+    def import_system(self, system_name, groups, *, quick_key=None):
         if any(fields[1].strip().casefold() == system_name.casefold()
                for _, fields in self.systems()):
             raise ScannerError(f"A system named {system_name!r} already exists")
+        if quick_key is not None and (type(quick_key) is not int or not 0 <= quick_key <= 99):
+            raise ValueError("Choose a system quick key from 0 to 99.")
+        key = "." if quick_key is None else str(quick_key)
         system = None
         try:
             system = self.allocate("CSY", "CNV", 0)
-            self.set("SIN", system, system_name, ".", "", 1, *[""] * 17)
+            self.set("SIN", system, system_name, key, "", 1, *[""] * 17)
             for group_name, channels in groups.items():
                 group = self.allocate("AGC", system)
                 self.set("GIN", group, group_name, ".", 0, "", "", "", 0)
                 for channel in channels:
                     self.import_channel(group, channel)
-            self.set("SIN", system, system_name, ".", "", 0, *[""] * 17)
+            self.set("SIN", system, system_name, key, "", 0, *[""] * 17)
+            if quick_key is not None and self.ask("SIN", system, minimum=3)[2].strip() != key:
+                raise ScannerError("SIN: The scanner did not confirm the conventional system quick key")
         except (OSError, ScannerError, KeyboardInterrupt):
             if system:
                 print(f"Import interrupted after creating system index {system}. "

@@ -152,6 +152,35 @@ class WebTests(unittest.TestCase):
         action, system, groups = self.radio.run.call_args.args
         self.assertEqual((action, system, groups["Local"][0].frequency), ("program", "Weather", "01625500"))
 
+    def test_conventional_system_quick_key_is_previewed_validated_and_sent(self):
+        request = {"system": "Weather", "csv": "group,name,frequency_mhz\nLocal,NOAA,162.5500\n", "quick_key": 0}
+        status, _, body = self.call("/api/preview", request)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["quick_key"], 0)
+        self.assertEqual(self.call("/api/program", dict(request, quick_key=100))[0], 400)
+        self.radio.run.assert_not_called()
+        self.radio.run.return_value = {"system": "Weather", "index": "7", "quick_key": 0}
+        self.assertEqual(self.call("/api/program", request)[0], 200)
+        self.assertEqual(self.radio.run.call_args.args[:2], ("program", ("Weather", 0)))
+
+    def test_enabled_keys_resolve_multiple_systems_and_deduplicate_sites(self):
+        radio = Mock()
+        radio.site_quick_key.return_value = {"enabled_keys": [0, 10]}
+        owners = [
+            {"key": "0", "system_name": "Local"},
+            {"key": "10", "system_name": "Evergy"},
+            {"key": "10", "system_name": "Evergy"},
+            {"key": "10", "system_name": "Regional"},
+            {"key": "22", "system_name": "Off"},
+        ]
+        with patch("web.read_quick_key_usage", return_value={"assignments": owners, "complete": True}):
+            result = Radio.programming_action(radio, "", "named-quick-keys", (None, None), None)
+        self.assertEqual(result["systems_by_key"], {0: ["Local"], 10: ["Evergy", "Regional"]})
+        self.radio.run.return_value = result
+        status, _, body = self.call("/api/enabled-quick-keys", {"include_systems": True})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["systems_by_key"]["10"], ["Evergy", "Regional"])
+
     def test_p25_preview_is_offline_and_write_revalidates(self):
         config = json.loads(Path(__file__).with_name("example-p25.json").read_text())
         status, _, body = self.call("/api/p25-preview", {"config": config})

@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.14.3</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.0</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -44,7 +44,7 @@
           </div>
           <section class="live-adjustment" aria-labelledby="enabled-quick-keys-title">
             <h3 id="enabled-quick-keys-title">Enabled system / site quick keys</h3>
-            <p id="enabled-quick-keys-list" aria-live="polite" hidden></p>
+            <ul id="enabled-quick-keys-list" aria-live="polite" hidden></ul>
             <button type="button" id="read-enabled-quick-keys">Read enabled keys</button>
             <p class="feedback" id="enabled-quick-keys-status" role="status"></p>
           </section>
@@ -214,6 +214,9 @@
           </div>
           <fieldset class="entry-fields" id="mem-create-conventional">
             <legend>Conventional channels</legend>
+            <label>System quick key
+              <input name="quick_key" type="number" min="0" max="99" step="1" placeholder="None">
+            </label>
             <div id="mem-create-channels"></div>
             <button type="button" data-add-entry="channel">Add another channel</button>
           </fieldset>
@@ -416,6 +419,9 @@
       <form id="mem-copy-groups" class="preview" hidden aria-labelledby="mem-copy-groups-title">
         <h3 id="mem-copy-groups-title">Copy talkgroup groups</h3>
         <label>Destination system <select id="mem-copy-groups-system" required></select></label>
+        <label id="mem-copy-new-system-field" hidden>New system name
+          <input id="mem-copy-new-system" type="text" maxlength="16" required disabled>
+        </label>
         <div class="table-scroll" tabindex="0" id="mem-copy-groups-table" aria-label="Source talkgroup groups">
           <table>
             <thead><tr><th scope="col"><label><input type="checkbox" id="mem-copy-groups-all"> All</label></th>
@@ -635,6 +641,8 @@
         <label for="system">System name</label>
         <input id="system" name="system" type="text" maxlength="16" placeholder="e.g. Local Weather" required>
         <small>Up to 16 characters. Use a new name for each system.</small>
+        <label for="conventional-quick-key">System quick key</label>
+        <input id="conventional-quick-key" name="quick_key" type="number" min="0" max="99" step="1" placeholder="None">
         <label for="channels">Open a channel CSV (optional)</label>
         <input id="channels" name="channels" type="file" aria-describedby="csv-help">
         <small id="csv-help">Choose a CSV from Files or paste its contents below. Scanner snapshots are JSON.</small>

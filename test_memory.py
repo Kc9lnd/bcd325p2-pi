@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 from memory import apply_operation, apply_site_copy, prepare_operation, read_memory, read_memory_usage, read_quick_key_usage, validate_operation
 from scanner import Scanner, ScannerError
@@ -216,7 +216,7 @@ class MemoryTests(unittest.TestCase):
             ("SIF,12,North,5,0,1,AUTO,0,1,,,,,,,,,,,,", "SIF,OK"),
             ("SIF,12", "SIF," + ",".join(copied_site)),
             ("ACC,12", "ACC,13"),
-            ("TFQ,13,04510250,5,0,,,,,15", "TFQ,OK"),
+            ("TFQ,13,04510250,5,,,,,,15", "TFQ,OK"),
             ("TFQ,13", "TFQ," + ",".join(copied_freq)),
             ("SIF,12,,,,0,,,,,,,,,,,,,,,", "SIF,OK"),
             ("SIF,12", "SIF,,North,5,0,0"),
@@ -244,6 +244,39 @@ class MemoryTests(unittest.TestCase):
         north[2] = "5"
         self.assertEqual(apply_operation(radio, operation, plan),
                          {"action": "copy-sites", "title": "Destination", "copied": 1})
+
+    def test_copy_sites_can_create_a_named_destination(self):
+        source = system_record("TRBO", "Source")
+        site = site_reply(channel="0").split(",")[1:]
+        site[2] = "10"
+        saved_site = site.copy()
+        saved_site[4], saved_site[12] = "1", "10"
+        radio = Mock(spec=Scanner)
+        radio.systems.return_value = [(1, source)]
+        radio.chain.side_effect = lambda command, start, *_: [(2, site)] if start == "2" else []
+        trunk = ["1"] + [""] * 28
+        radio.ask.return_value = ["0", "1", "1", "0"]
+        operation = validate_operation({"action": "copy-sites", "selection": {"system": 1},
+                                        "values": {"sites": [2], "new_system": "New DMR"}})
+        plan = prepare_operation(radio, operation)
+        self.assertTrue(plan["new_system"])
+        self.assertEqual(plan["sites"][0]["settings"]["quick_key"], "10")
+        radio.allocate.assert_not_called()
+
+        radio.systems.return_value.append((9, system_record("P25S", "new dmr")))
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            apply_operation(radio, operation, plan)
+        radio.allocate.assert_not_called()
+        radio.systems.return_value.pop()
+
+        radio.allocate.side_effect = ["10", "11"]
+        radio.ask.side_effect = [
+            ["0", "1", "1", "0"], ["TRBO", "New DMR"], trunk, saved_site, ["", "North", "10", "0", "0"],
+        ]
+        self.assertEqual(apply_operation(radio, operation, plan),
+                         {"action": "copy-sites", "title": "New DMR", "copied": 1, "created": True})
+        self.assertEqual(radio.allocate.call_args_list, [call("CSY", "TRBO", 0), call("AST", "10", "")])
+        self.assertEqual(radio.set.call_args_list[1].args[:3], ("TRN", "10", 1))
 
     def test_copy_p25_site_writes_band_plan_before_unlocking(self):
         radio = Mock(spec=Scanner)

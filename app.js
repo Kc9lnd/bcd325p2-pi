@@ -3,6 +3,7 @@
 const element = id => document.getElementById(id);
 const form = element("import-form");
 const systemInput = element("system");
+const conventionalKey = element("conventional-quick-key");
 const fileInput = element("channels");
 const csvText = element("csv-text");
 const preview = element("preview");
@@ -267,18 +268,26 @@ volumeControl.addEventListener("change", () => updateVolume({ level: volumeContr
 const enabledQuickKeyButton = element("read-enabled-quick-keys");
 const enabledQuickKeyStatus = element("enabled-quick-keys-status");
 
-function renderEnabledQuickKeys(keys) {
+function renderEnabledQuickKeys(keys, names = {}, incomplete = false) {
   const list = element("enabled-quick-keys-list");
-  list.textContent = keys.length ? keys.join(", ") : "No system or site quick keys are on.";
-  list.hidden = false;
+  list.replaceChildren();
+  for (const key of keys) {
+    const item = document.createElement("li");
+    const labels = names[key] ?? [];
+    item.textContent = labels.length ? `Quick key ${key} · ${labels.join(", ")}` : `Quick key ${key}`;
+    list.append(item);
+  }
+  list.hidden = !keys.length;
   enabledQuickKeyButton.textContent = "Refresh enabled keys";
-  showStatus(enabledQuickKeyStatus, "");
+  showStatus(enabledQuickKeyStatus, keys.length
+    ? (incomplete ? "Some system names could not be read." : "")
+    : "No system or site quick keys are on.");
 }
 
 enabledQuickKeyButton.addEventListener("click", () => {
   run(enabledQuickKeyStatus, "Reading enabled quick keys…", async () => {
-    const { enabled_keys } = await (await request("enabled-quick-keys")).json();
-    renderEnabledQuickKeys(enabled_keys);
+    const result = await (await request("enabled-quick-keys", { include_systems: true })).json();
+    renderEnabledQuickKeys(result.enabled_keys, result.systems_by_key, result.system_names_incomplete);
   });
 });
 
@@ -292,8 +301,9 @@ for (const [id, enabled] of [["quick-key-read", null], ["quick-key-on", true], [
       return;
     }
     run(quickKeyStatus, "Checking scanner quick key…", async () => {
-      const result = await (await request("site-quick-key", { key: quickKeyNumber.valueAsNumber, enabled })).json();
-      renderEnabledQuickKeys(result.enabled_keys);
+      const result = await (await request("site-quick-key", { key: quickKeyNumber.valueAsNumber,
+        enabled, include_systems: true })).json();
+      renderEnabledQuickKeys(result.enabled_keys, result.systems_by_key, result.system_names_incomplete);
       const state = result.enabled === null ? "unassigned" : result.enabled ? "on" : "off";
       showStatus(quickKeyStatus, `Quick key ${result.key} is ${state}.`);
     });
@@ -374,9 +384,10 @@ form.addEventListener("submit", event => {
     const system = systemInput.value.trim();
     const csv = csvText.value;
     if (!csv.trim()) throw new Error("Choose a CSV file, paste CSV text, or load the example.");
-    const input = { system, csv };
+    const quickKey = conventionalKey.value;
+    const input = { system, csv, quick_key: quickKey === "" ? null : Number(quickKey) };
     const data = await (await request("preview", input)).json();
-    if (csv !== csvText.value || system !== systemInput.value.trim()) {
+    if (csv !== csvText.value || system !== systemInput.value.trim() || quickKey !== conventionalKey.value) {
       showStatus(importStatus, "Inputs changed. Preview the updated channel list.");
       return;
     }
@@ -391,7 +402,8 @@ form.addEventListener("submit", event => {
     }
     element("preview-rows").replaceChildren(rows);
     element("preview-count").textContent =
-      `${data.system} · ${data.groups} group(s) · ${data.channels.length} channel(s)`;
+      `${data.system} · ${data.groups} group(s) · ${data.channels.length} channel(s)` +
+      (data.quick_key == null ? "" : ` · Quick key ${data.quick_key}`);
     showStatus(importStatus, "");
     pending = input;
     preview.hidden = false;

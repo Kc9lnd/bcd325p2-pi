@@ -279,3 +279,13 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 .entry-fields { border: 0; min-width: 0; margin: 1rem 0; padding: 0; }
 .entry-fields legend { font-weight: 700; }
 .entry-fields > button { margin-top: .5rem; }
+
+
+#enabled-quick-keys-list {
+  list-style: none;
+  padding-left: 0;
+  margin: 8px 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#enabled-quick-keys-list li + li { margin-top: 4px; }

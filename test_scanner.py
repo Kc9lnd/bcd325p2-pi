@@ -129,6 +129,21 @@ class ScannerTests(unittest.TestCase):
             result = radio.import_system("Pi Test", {"Weather": [Channel("Weather", "01625500", "FM", "analog")]})
         self.assertEqual(result, "1")
 
+    def test_conventional_import_writes_and_reads_back_quick_key_zero(self):
+        radio = self.radio([
+            ("PRG", "PRG,OK"), ("SCT", "SCT,0"), ("CSY,CNV,0", "CSY,1"),
+            (STAGED.replace(",.,", ",0,", 1), "SIN,OK"),
+            ("AGC,1", "AGC,2"), ("GIN,2,Weather,.,0,,,,0", "GIN,OK"),
+            ("ACC,2", "ACC,3"), ("CIN,3,Weather,01625500,FM,,0,0,0,0,0,0,,1,,,,,", "CIN,OK"),
+            ("CIN,3", CHANNEL), (ENABLED.replace(",.,", ",0,", 1), "SIN,OK"),
+            ("SIN,1", "SIN,CNV,Pi Test,0"), ("EPG", "EPG,OK"),
+        ])
+        with radio.programming():
+            system = radio.import_system("Pi Test",
+                {"Weather": [Channel("Weather", "01625500", "FM", "analog")]}, quick_key=0)
+        self.assertEqual(system, "1")
+        self.assertFalse(radio.port.exchanges)
+
     def test_996p2_import_and_export_identify_the_attached_model(self):
         radio = self.radio([
             ("MDL", "MDL,BCD996P2"), ("VER", "VER,Version 1.00.00"),

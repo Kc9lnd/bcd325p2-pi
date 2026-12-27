@@ -58,6 +58,20 @@ async function openProfileFile() {
   }
 }
 
+function showProfileQuickKeyNames(profile, keys) {
+  const names = {};
+  for (const system of profile.systems) {
+    const settings = [system.settings, ...(system.containers.sites ?? []).map(site => site.settings)];
+    for (const [, key] of settings) {
+      if (!/^\d+$/.test(key) || !keys.includes(Number(key))) continue;
+      (names[Number(key)] ??= new Set()).add(system.settings[0]);
+    }
+  }
+  renderEnabledQuickKeys(keys, Object.fromEntries(
+    Object.entries(names).map(([key, labels]) => [key, Array.from(labels).sort()])
+  ));
+}
+
 function quickKeyProblems(result) {
   return result.unconfirmed.map(item =>
     `${item.key} (${item.unassigned ? "scanner reports unassigned" : item.enabled ? "wanted on" : "wanted off"})`
@@ -69,7 +83,7 @@ element("profile-quick-keys").addEventListener("click", () => {
   run(profileStatus, "Checking the saved assignments and applying quick key states…", async () => {
     const profile = await openProfileFile();
     const result = await (await request("profile-quick-keys", { profile })).json();
-    renderEnabledQuickKeys(result.enabled);
+    showProfileQuickKeyNames(profile, result.enabled);
     const missing = quickKeyProblems(result);
     showStatus(profileStatus, missing ? `Quick keys still unconfirmed · ${missing}.`
       : `Confirmed ${result.enabled.length} quick keys on and ${result.disabled.length} off.`, Boolean(missing));
@@ -135,7 +149,7 @@ profileReplace.addEventListener("click", () => {
       return;
     }
     profileFile.value = "";
-    if (result.quick_keys) renderEnabledQuickKeys(result.quick_keys.enabled);
+    if (result.quick_keys) showProfileQuickKeyNames(payload.profile, result.quick_keys.enabled);
     showStatus(profileStatus, installed);
   });
 });

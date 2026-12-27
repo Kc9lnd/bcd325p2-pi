@@ -1,7 +1,7 @@
 """Read and edit the site frequencies of existing MotoTRBO systems."""
 import re
 
-from scanner import ScannerError, display_mhz, frequency, name
+from scanner import Rejected, ScannerError, display_mhz, frequency, name
 from trunk import (
     SITE_SET_FIELDS, entries, fields, frequency_entry, has_site_options, integer,
     read_color_code, set_site, validate_site_options, verify_site,
@@ -50,6 +50,50 @@ def row_from_reply(channel_index, reply, *, preserve_raw_color=False):
     except ScannerError as error:
         raise ScannerError(f"TFQ: color code unavailable at memory index {channel_index} (scanner reported {color or 'blank'})") from error
     return {"index": channel_index, "mhz": display_mhz(code), "lcn": int(lcn), "color": color}
+
+
+def write_dmr_frequency(radio, index, system, site, fields):
+    code, lcn, lockout, _, _, _, _, color = fields
+    if color == "SRCH":
+        candidates = (color,)
+    elif color == RAW_COLOR_SENTINEL:
+        candidates = (color, "10FF", "SRCH")
+    else:
+        encoded = 0x1000 + int(color)
+        candidates = (color, f"{encoded:X}", str(encoded))
+
+    owner = [str(system), str(site)]
+    frequency_args = (code, lcn)
+    for candidate in candidates:
+        try:
+            radio.set("TFQ", index, *frequency_args, "", "", "", "", "", candidate)
+        except Rejected as error:
+            detail = str(error)
+            continue
+        reply = radio.ask("TFQ", index, minimum=11)
+        if reply[5:7] != owner:
+            raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
+        if reply[0] != code or not reply[1].isdigit() or int(reply[1]) != int(lcn):
+            raise ScannerError(f"TFQ: frequency or LCN did not confirm at memory index {index}.")
+        frequency_args = ("", "")
+        try:
+            actual = row_from_reply(index, reply, preserve_raw_color=True)["color"]
+        except ScannerError as error:
+            detail = str(error)
+        else:
+            if str(actual) == color:
+                break
+            detail = f"scanner reported {actual}"
+    else:
+        raise ScannerError(f"TFQ: color {color} did not confirm at memory index {index} ({detail}).")
+    if reply[2] != lockout:
+        radio.set("TFQ", index, "", "", lockout, "", "", "", "", "")
+        reply = radio.ask("TFQ", index, minimum=11)
+        if reply[5:7] != owner:
+            raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
+    saved = row_from_reply(index, reply, preserve_raw_color=True)
+    if (reply[0], str(saved["lcn"]), reply[2], str(saved["color"])) != (code, lcn, lockout, color):
+        raise ScannerError(f"TFQ: record {index} did not confirm its saved settings.")
 
 
 def read_site(radio, system_index, site_index):

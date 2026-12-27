@@ -5,11 +5,11 @@ from collections import Counter
 import json
 import re
 
-from dmr import row_from_reply
+from dmr import row_from_reply, write_dmr_frequency
 from scanner import (AUDIO, CHANNEL_SETTINGS, MODES, TALKGROUP_SETTINGS, Rejected, ScannerError, apply_channel_options,
                      display_mhz, frequency, name, read_channel_options, validate_channel_options)
 from trunk import (NAC, SITE_SET_FIELDS, TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, TRN_ID_FORMAT, TRN_NAC, TRN_PRIORITY,
-                   entries, fields, frequency_entry, integer, p25_nac, site_decimal, wire_coordinate)
+                   entries, fields, frequency_entry, integer, p25_nac, set_trunk_options, site_decimal, wire_coordinate)
 
 SYSTEMS = {
     "CNV": "Conventional", "P25S": "P25 Standard", "TRBO": "MotoTRBO DMR",
@@ -352,7 +352,13 @@ def read_quick_key_usage(radio):
         if system_type not in CONTAINERS:
             complete = False
             continue
-        if "sites" in CONTAINERS[system_type]:
+        if system_type == "DMR":
+            owners = []
+            for index, site in radio.chain("SIF", *record[13:15], 11, 15):
+                if site[12] != str(system):
+                    raise ScannerError("A site does not belong to its listed system.")
+                owners.append((index, site[1], read_details("SIF", site).get("quick_key")))
+        elif "sites" in CONTAINERS[system_type]:
             owners = [(index, site[1], read_details("SIF", site).get("quick_key"))
                       for index, site, _ in containers(radio, system, record, "sites")]
         else:
@@ -467,12 +473,16 @@ def validate_operation(data):
             raise ValueError("Choose a source system")
         values = data.get("values")
         section = "sites" if result["action"] == "copy-sites" else "groups"
-        fields(values, "Copy selection", (section, "system"), ())
+        fields(values, "Copy selection", (section,), ("system", "new_system") if section == "sites" else ("system",))
+        if ("system" in values) == ("new_system" in values):
+            raise ValueError("Choose an existing destination or enter a new system name")
         keys = [memory_index(key) for key in entries(values[section], f"{section.capitalize()} to copy",
                                                       256 if section == "sites" else 20)]
         if len(keys) != len(set(keys)):
             raise ValueError("Select each item only once")
-        result["values"] = {section: keys, "system": memory_index(values["system"])}
+        destination = ({"new_system": checked_name(values["new_system"])} if "new_system" in values
+                       else {"system": memory_index(values["system"])})
+        result["values"] = {section: keys, **destination}
     elif result["action"] == "copy-rows":
         selected = result["selection"]
         if selected.get("section") not in ("channels", "talkgroups") or "container" not in selected or "row" in selected:
@@ -798,13 +808,21 @@ def site_frequency_fields(kind, key, row, *, preserve_raw_color=False):
 
 def copy_site_selection(radio, operation, source):
     source_id = operation["selection"]["system"]
-    target_id = operation["values"]["system"]
+    options = operation["values"]
+    target_id = options.get("system")
+    new_name = options.get("new_system")
     if source_id == target_id or source[0] == "EDS" or "sites" not in CONTAINERS[source[0]]:
-        raise ValueError("Choose two different systems of a type that supports adding sites")
-    destination = copy_destination(radio, source_id, source, target_id, "sites")
+        raise ValueError("Choose a destination of the same system type that supports adding sites")
+    if new_name is not None:
+        if any(record[1].strip().casefold() == new_name.casefold() for _, record in radio.systems()):
+            raise ValueError(f"A system named {new_name!r} already exists")
+        destination = [source[0], new_name]
+        targets = []
+    else:
+        destination = copy_destination(radio, source_id, source, target_id, "sites")
+        targets = list(containers(radio, target_id, destination, "sites"))
     available = list(containers(radio, source_id, source, "sites"))
-    selected = [get_item(available, key, "source site") for key in operation["values"]["sites"]]
-    targets = list(containers(radio, target_id, destination, "sites"))
+    selected = [get_item(available, key, "source site") for key in options["sites"]]
     target_counts = Counter(record[1].strip().casefold() for _, record, _ in targets)
     planned, work = [], []
     for key, record, kind in selected:
@@ -832,10 +850,16 @@ def copy_site_selection(radio, operation, source):
         if len(targets) + len(work) > 256 or current_frequencies + added_frequencies > 1000:
             raise ValueError("The copy would exceed the destination limit of 256 sites or 1,000 frequencies.")
         usage = read_memory_usage(radio)
+        if new_name is not None and usage["systems"] >= 500:
+            raise ValueError("The scanner has no system slots available for the copy.")
         if usage["sites"] + len(work) > 1000 or usage["channels"] + added_frequencies > 25000:
             raise ValueError("The scanner does not have enough site or channel slots for this copy.")
     plan = {"action": "copy-sites", "title": destination[1], "sites": planned, "copies": len(work),
             "signature": content_signature([operation, source[:2], destination[:2], selected, targets, work])}
+    if new_name is not None:
+        plan["new_system"] = True
+        if source[0] == "P25F":
+            plan["p25_nac"] = p25_nac(radio.ask("TRN", source_id, minimum=TRN_FIELD_COUNT)[TRN_NAC])
     return plan, work
 
 
@@ -858,6 +882,9 @@ def apply_site_copy(radio, system, work):
                 raise ScannerError(f"{command}: copied site {index} did not confirm its band plan.")
     for expected in frequencies:
         row = radio.allocate("ACC", index)
+        if kind == "dmr_frequency":
+            write_dmr_frequency(radio, row, system, index, expected)
+            continue
         radio.set("TFQ", row, *expected)
         reply = radio.ask("TFQ", row, minimum=ROWS[kind][3])
         if reply[5:7] != [str(system), str(index)] or site_frequency_fields(kind, row, reply) != expected:
@@ -1150,13 +1177,35 @@ def apply_operation(radio, operation, expected):
         plan, work = copy_site_selection(radio, operation, source)
         if plan != expected:
             raise ScannerError("The scanner data changed after preview. Review a new preview before writing.")
-        for completed, site in enumerate(work):
-            try:
-                apply_site_copy(radio, operation["values"]["system"], site)
-            except (ScannerError, OSError) as error:
-                raise ScannerError(f"Verified {completed} of {len(work)} sites. Stopped at “{site[1][0]}”. "
-                                   f"A partial site may remain. Reload the destination. ({error})") from error
-        return {"action": "copy-sites", "title": plan["title"], "copied": len(work)}
+        target = operation["values"].get("system")
+        created = plan.get("new_system", False)
+        completed = 0
+        try:
+            if created:
+                target = radio.allocate("CSY", source[0], 0)
+                radio.set("SIN", target, plan["title"], *[""] * 20)
+                reply = radio.ask("SIN", target, minimum=2)
+                if reply[0] != source[0] or reply[1].strip() != plan["title"]:
+                    raise ScannerError("SIN: new destination type or name did not match readback")
+                set_trunk_options(radio, target, source[0], {
+                    "id_search": True, "priority_id_scan": False, "p25_nac": plan.get("p25_nac"),
+                })
+            for site in work:
+                apply_site_copy(radio, target, site)
+                completed += 1
+        except (ScannerError, OSError) as error:
+            if created and target is not None and radio.synchronized:
+                try:
+                    radio.set("DSY", target)
+                    removed = all(key != int(target) for key, _ in radio.systems())
+                except (ScannerError, OSError):
+                    removed = False
+                if removed:
+                    raise ScannerError(f"The incomplete new system was removed. ({error})") from error
+            raise ScannerError(f"Verified {completed} of {len(work)} sites in {plan['title']!r}. "
+                               f"Reload the destination to check for partial programming. ({error})") from error
+        return {"action": "copy-sites", "title": plan["title"], "copied": len(work),
+                **({"created": True} if created else {})}
     if operation["action"] == "copy-groups":
         source_id = operation["selection"]["system"]
         source = get_system(radio, source_id)
