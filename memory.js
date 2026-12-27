@@ -250,6 +250,80 @@ function memKeyOwnerLabel(owner) {
   return `${owner.system_name} (system ${owner.system})`;
 }
 
+let newKeyOwners = new Map();
+let newKeyUsageComplete = false;
+
+function showNewKeyOwners(field) {
+  const key = field.value;
+  const owners = newKeyOwners.get(key) ?? [];
+  field.closest("[data-new-key-field]").querySelector(".feedback").textContent = key === "" ? ""
+    : owners.length ? `Key ${key} is assigned to ${owners.map(memKeyOwnerLabel).join(", ")}.`
+    : newKeyUsageComplete ? `Key ${key} is free.` : `Key ${key} has not been verified.`;
+}
+
+function populateNewKeyOptions(field) {
+  const selected = field.value;
+  const choices = [new Option("None", "")];
+  for (let number = 0; number < 100; number++) {
+    const key = String(number);
+    const owners = newKeyOwners.get(key) ?? [];
+    const owner = owners[0];
+    const label = owner
+      ? `In use · ${owner.site != null ? `${owner.system_name} / ${owner.site_name}` : owner.system_name}` +
+        (owners.length > 1 ? ` (+${owners.length - 1} more)` : "")
+      : newKeyUsageComplete ? "Free" : "Unknown";
+    choices.push(new Option(`${key} · ${label}`, key));
+  }
+  field.replaceChildren(...choices);
+  field.value = selected;
+  showNewKeyOwners(field);
+}
+
+function bindNewKeyField(field, label) {
+  const wrapper = document.createElement("div");
+  wrapper.dataset.newKeyField = "";
+  const status = document.createElement("p");
+  status.className = "feedback";
+  status.setAttribute("role", "status");
+  label.before(wrapper);
+  wrapper.append(label);
+  if (!label.contains(field)) wrapper.append(field);
+  wrapper.append(status);
+  field.addEventListener("change", () => showNewKeyOwners(field));
+  populateNewKeyOptions(field);
+  return wrapper;
+}
+
+function readNewKeyUsage(button) {
+  if (operationActive) return;
+  const status = button.nextElementSibling;
+  const refreshOptions = () => document.querySelectorAll("[data-new-key-field] select").forEach(populateNewKeyOptions);
+  newKeyOwners.clear();
+  newKeyUsageComplete = false;
+  refreshOptions();
+  run(status, "Reading quick key assignments from the scanner…", async () => {
+    const usage = await (await request("quick-key-usage")).json();
+    for (const owner of usage.assignments) {
+      const key = String(owner.key);
+      if (!newKeyOwners.has(key)) newKeyOwners.set(key, []);
+      newKeyOwners.get(key).push(owner);
+    }
+    newKeyUsageComplete = usage.complete;
+    refreshOptions();
+    showStatus(status, usage.complete
+      ? "Assignments loaded. Choose a key marked Free to avoid overlap."
+      : "Some assignments could not be read. Unverified keys are marked Unknown.");
+  });
+}
+
+for (const id of ["conventional-quick-key", "mem-create-quick-key"]) {
+  const field = element(id);
+  bindNewKeyField(field, field.labels[0]);
+}
+for (const button of document.querySelectorAll("[data-read-new-key-usage]")) {
+  button.addEventListener("click", () => readNewKeyUsage(button));
+}
+
 function memShowKeyUsage(slot) {
   element(slot).append(memKeyUsagePanel);
   memKeyUsagePanel.hidden = false;
@@ -1247,7 +1321,11 @@ function memAddCreateEntry(kind) {
     memSyncChannelAudio(row);
   }
   if (kind === "site") {
-    const options = siteOptionFields();
+    const key = document.createElement("select");
+    key.append(new Option("None", ""));
+    const options = siteOptionFields(key);
+    const keyField = bindNewKeyField(key, key.closest("label"));
+    row.querySelector("details").before(keyField);
     row.querySelector("details").append(options.fields);
     memCreateSiteOptions.set(row, options);
   }

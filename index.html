@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.3</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.4</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -184,6 +184,10 @@
 
       <section class="preview" id="mem-create" aria-labelledby="mem-create-title" hidden>
         <h3 id="mem-create-title">Add a system</h3>
+        <div>
+          <button type="button" data-read-new-key-usage>Read quick key assignments</button>
+          <p class="feedback" role="status"></p>
+        </div>
         <form id="mem-create-form">
           <div class="settings-grid">
             <label>System type
@@ -203,9 +207,8 @@
           </div>
           <fieldset class="entry-fields" id="mem-create-conventional">
             <legend>Conventional channels</legend>
-            <label>System quick key
-              <input name="quick_key" type="number" min="0" max="99" step="1" placeholder="None">
-            </label>
+            <label for="mem-create-quick-key">System quick key</label>
+            <select id="mem-create-quick-key" name="quick_key"><option value="">None</option></select>
             <div id="mem-create-channels"></div>
             <button type="button" data-add-entry="channel">Add another channel</button>
           </fieldset>
@@ -461,7 +464,7 @@
             </label>
           </div>
           <details>
-            <summary>Quick key, modulation, attenuation and GPS</summary>
+            <summary>Modulation, attenuation and GPS</summary>
           </details>
           <button type="button" data-remove-entry>Remove site</button>
         </fieldset>
@@ -655,7 +658,11 @@
         <input id="system" name="system" type="text" maxlength="16" placeholder="e.g. Local Weather" required>
         <small>Up to 16 characters. Use a new name for each system.</small>
         <label for="conventional-quick-key">System quick key</label>
-        <input id="conventional-quick-key" name="quick_key" type="number" min="0" max="99" step="1" placeholder="None">
+        <select id="conventional-quick-key" name="quick_key"><option value="">None</option></select>
+        <div>
+          <button type="button" data-read-new-key-usage>Read quick key assignments</button>
+          <p class="feedback" role="status"></p>
+        </div>
         <label for="channels">Open a channel CSV (optional)</label>
         <input id="channels" name="channels" type="file" aria-describedby="csv-help">
         <small id="csv-help">Choose a CSV from Files or paste its contents below. Scanner snapshots are JSON.</small>

@@ -617,7 +617,7 @@ const weatherSlot = element("weather-slot");
 bindSettingsEditor("weather", "alert-settings", weatherSlot,
   () => weatherSlot.value ? {profile: "same", slot: Number(weatherSlot.value)} : {profile: "weather"});
 
-function siteOptionFields() {
+function siteOptionFields(quickKeySelect) {
   const fields = document.createElement("div");
   fields.className = "settings-grid site-options";
   const controls = {};
@@ -632,10 +632,11 @@ function siteOptionFields() {
   ];
   for (const [key, title, config] of specs) {
     const label = document.createElement("label");
-    const input = document.createElement(config.options ? "select" : "input");
+    const input = key === "quick_key" && quickKeySelect ? quickKeySelect
+      : document.createElement(config.options ? "select" : "input");
     if (config.options) {
       input.append(...config.options.map(value => new Option(value === "AUTO" ? "Auto" : value, value)));
-    } else {
+    } else if (input !== quickKeySelect) {
       Object.assign(input, config);
     }
     label.append(title, input);

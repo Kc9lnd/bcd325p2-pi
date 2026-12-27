@@ -258,6 +258,8 @@ Sites stay locked while the programmer writes and verifies frequencies and talkg
 
 Open **Manage scanner memory**, then choose **Add a system** from **Add or edit saved systems**.
 
+Select **Read quick key assignments** to see which keys are free or in use. The dropdown identifies the saved system or site using a key, and selecting a shared key shows every saved assignment. Conventional systems use a system quick key. Trunked systems use a quick key for each site. The conventional CSV form also shows quick key assignments.
+
 | System type | Details to enter |
 | --- | --- |
 | Conventional | Channel group, name, frequency, modulation, and audio type. |
