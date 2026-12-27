@@ -1502,9 +1502,9 @@ function memAddCreateEntry(kind, batch) {
   return row;
 }
 
-function memTalkgroupGroup(row, type) {
+function memTalkgroupGroup(row) {
   const fallback = memCreateForm.elements.namedItem("talkgroup_group").value.trim();
-  return type === "P25S" ? row.elements.namedItem("group").value.trim() || fallback : fallback;
+  return row.elements.namedItem("group").value.trim() || fallback;
 }
 
 function memCreatePayload(type) {
@@ -1523,12 +1523,17 @@ function memCreatePayload(type) {
       csv: [headers.join(","), ...lines].join("\n")};
   }
 
-  const sites = Array.from(memCreateLists.site.children).filter(row => !row.disabled).map(row => ({
-    name: type === "EDS" ? system : row.elements.namedItem("name").value.trim(),
-    frequencies: memCreateFrequencies(type, row.elements.namedItem("frequencies").value),
-    ...readSiteOptions(memCreateSiteOptions.get(row)),
-    ...(type === "EDC" ? {edacs_type: row.elements.namedItem("edacs_type").value} : {}),
-  }));
+  const sites = Array.from(memCreateLists.site.children).filter(row => !row.disabled).map(row => {
+    const name = type === "EDS" ? system : row.elements.namedItem("name").value.trim();
+    let frequencies;
+    try {
+      frequencies = memCreateFrequencies(type, row.elements.namedItem("frequencies").value);
+    } catch (error) {
+      throw new Error(`${name}. ${error.message}`);
+    }
+    return {name, frequencies, ...readSiteOptions(memCreateSiteOptions.get(row)),
+      ...(type === "EDC" ? {edacs_type: row.elements.namedItem("edacs_type").value} : {})};
+  });
   const groups = new Map();
   for (const row of type === "EDS" ? [] : memCreateLists.talkgroup.children) {
     const value = row.elements.namedItem("id").value.trim();
@@ -1540,7 +1545,7 @@ function memCreatePayload(type) {
       const value = row.elements.namedItem(key).value;
       if (value !== "") settings[key] = ["alert_color", "alert_pattern"].includes(key) ? value : Number(value);
     }
-    const name = memTalkgroupGroup(row, type);
+    const name = memTalkgroupGroup(row);
     const key = name.toLowerCase();
     if (!groups.has(key)) groups.set(key, {name, talkgroups: []});
     groups.get(key).talkgroups.push({name: row.elements.namedItem("name").value.trim(),
@@ -1642,7 +1647,16 @@ function memSyncCreateType() {
   const nac = element("mem-create-nac");
   nac.querySelector("input").disabled = nac.hidden = type !== "P25F";
   element("mem-create-dmr-hint").hidden = type !== "TRBO" && type !== "DMR";
-  element("mem-create-rr").hidden = type !== "P25S";
+  element("mem-create-rr-channel-source").hidden = !conventional;
+  element("mem-create-rr-site-source").hidden = conventional;
+  element("mem-create-rr-talk-source").hidden = conventional || scat;
+  element("mem-create-csv").hidden = !conventional;
+  element("mem-create-json").hidden = type !== "P25S";
+  const hint = element("mem-create-rr-site-hint");
+  const format = memCreateFrequencyFormats[type];
+  hint.hidden = !scat && !format;
+  hint.textContent = scat ? "EDACS SCAT uses one site with one frequency." :
+    format ? `Review each imported site. Fill in any missing frequency details using ${format[1]} as an example.` : "";
   memCreateForm.querySelector('[data-add-entry="site"]').hidden = scat;
   const [label, example] = memCreateFrequencyFormats[type] ??
     [type === "P25S" || type === "MOT" ? "Control and alternate frequencies (MHz)" : "Site frequencies (MHz)", "851.0125, 852.2500"];
@@ -1656,7 +1670,6 @@ function memSyncCreateType() {
     row.elements.namedItem("edacs_type").disabled = edacs.hidden = type !== "EDC";
   });
   for (const row of memCreateLists.talkgroup.children) {
-    row.querySelector("[data-create-talkgroup-group]").hidden = type !== "P25S";
     const id = row.elements.namedItem("id");
     id.placeholder = type === "LTR" ? "e.g. 0-01-101" : "Decimal ID";
     id.inputMode = type === "LTR" ? "text" : "numeric";
@@ -1666,9 +1679,25 @@ function memSyncCreateType() {
   memSyncCreateRemoveButtons("site");
 }
 
+let memCreateTrunkDraftType = "P25S";
+const memCreateTrunkDrafts = new Map();
 memCreateType.addEventListener("change", () => {
+  const type = memCreateType.value;
+  if (type !== "conventional" && type !== memCreateTrunkDraftType) {
+    const {site, talkgroup} = memCreateLists;
+    memCreateTrunkDrafts.set(memCreateTrunkDraftType, {
+      sites: [...site.children], talkgroups: [...talkgroup.children],
+    });
+    const draft = memCreateTrunkDrafts.get(type);
+    site.replaceChildren(...(draft?.sites ?? []));
+    talkgroup.replaceChildren(...(draft?.talkgroups ?? []));
+    memCreateTrunkDraftType = type;
+    if (!draft) memAddCreatePlaceholder("site");
+    site.querySelectorAll("[data-new-key-field] select").forEach(populateNewKeyOptions);
+  }
   memSyncCreateType();
   memClearCreatePreview();
+  showStatus(memReferenceStatus, "");
 });
 for (const button of memCreateForm.querySelectorAll("[data-add-entry]")) {
   button.addEventListener("click", () => {
@@ -1676,78 +1705,192 @@ for (const button of memCreateForm.querySelectorAll("[data-add-entry]")) {
     memAddCreateEntry(button.dataset.addEntry).querySelector("input").focus();
   });
 }
-memAddCreateEntry("channel");
-const initialCreateSite = memAddCreateEntry("site");
-let initialCreateSiteEdited = false;
-initialCreateSite.addEventListener("input", () => { initialCreateSiteEdited = true; }, {once: true});
-initialCreateSite.addEventListener("change", () => { initialCreateSiteEdited = true; }, {once: true});
+function memCreatePlaceholder(kind) {
+  const [row, extra] = memCreateLists[kind].children;
+  return row?.dataset.placeholder === "true" && !extra ? row : null;
+}
+
+function memAddCreatePlaceholder(kind) {
+  const row = memAddCreateEntry(kind);
+  row.dataset.placeholder = "true";
+  const markEdited = () => { delete row.dataset.placeholder; };
+  row.addEventListener("input", markEdited, {once: true});
+  row.addEventListener("change", markEdited, {once: true});
+}
+
+memAddCreatePlaceholder("channel");
+memAddCreatePlaceholder("site");
+
+const memReferenceKinds = ["channels", "sites", "talkgroups"];
+const memReferenceStatus = element("mem-create-rr-status");
+
+for (const kind of memReferenceKinds) {
+  const file = element(`mem-create-rr-${kind}-file`);
+  const text = element(`mem-create-rr-${kind}`);
+  file.addEventListener("change", () => {
+    if (file.files.length) text.value = "";
+  });
+  text.addEventListener("input", () => { file.value = ""; });
+}
+
+function memReferenceSource(kind) {
+  const text = element(`mem-create-rr-${kind}`).value.trim();
+  const file = element(`mem-create-rr-${kind}-file`).files[0];
+  return text ? {text} : file ? {file} : null;
+}
+
+async function memReadReference(kind, source, type) {
+  if (source.file?.size > 1500 * 1024) {
+    throw new Error("Choose a smaller CSV or paste a subset of the table.");
+  }
+  const text = source.text ?? await source.file.text();
+  const result = await request("rr-parse", {kind, text, system_type: type});
+  return result.json();
+}
+
+function memReferenceChannelKey({group, name, frequency, analog_tone = "", digital_code = ""}) {
+  return JSON.stringify([group.toLowerCase(), name.toLowerCase(), Number(frequency), analog_tone, digital_code]);
+}
+
+function memLoadReferenceChannels(data) {
+  const rows = [...memCreateLists.channel.children];
+  const placeholder = memCreatePlaceholder("channel");
+  const seen = new Set();
+  const groups = new Set();
+  for (const row of rows) {
+    if (row === placeholder) continue;
+    const fields = Object.fromEntries(["group", "name", "frequency", "analog_tone", "digital_code"]
+      .map(key => [key, row.elements.namedItem(key).value.trim()]));
+    seen.add(memReferenceChannelKey(fields));
+    groups.add(fields.group.toLowerCase());
+  }
+  const channels = data.channels.filter(channel => {
+    const key = memReferenceChannelKey(channel);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    groups.add(channel.group.toLowerCase());
+    return true;
+  });
+  if (rows.length - Number(!!placeholder) + channels.length > 1000 || groups.size > 20) {
+    throw new Error("A conventional system supports up to 1,000 channels in 20 groups. Load a smaller selection.");
+  }
+  const batch = document.createDocumentFragment();
+  for (const channel of channels) {
+    const row = memAddCreateEntry("channel", batch);
+    for (const key of ["group", "name", "frequency", "modulation", "audio", "analog_tone", "digital_code"]) {
+      if (Object.hasOwn(channel, key)) row.elements.namedItem(key).value = channel[key];
+    }
+    memSyncChannelAudio(row);
+  }
+  if (channels.length) placeholder?.remove();
+  memCreateLists.channel.append(batch);
+  memSyncCreateRemoveButtons("channel");
+  const summary = [`Added ${channels.length} channels.`];
+  const duplicates = data.channels.length - channels.length;
+  if (duplicates) summary.push(`Skipped ${duplicates} duplicate channels.`);
+  const adjusted = channels.filter(channel => Number(channel.source_frequency) !== Number(channel.frequency)).length;
+  if (adjusted) summary.push(`${adjusted} frequencies were reduced to the scanner USB format of four decimal places.`);
+  if (data.skipped_count) {
+    summary.push(`Skipped ${data.skipped_count} unusable rows. ${data.skipped_rows
+      .map(({line, reason}) => `Row ${line}: ${reason}.`).join(" ")}`);
+  }
+  return summary;
+}
+
+function memReferenceFrequencies(type, site) {
+  return site.frequencies.map(frequency => {
+    const fields = [frequency.mhz];
+    if (["EDC", "LTR", "TRBO"].includes(type)) fields.push(frequency.lcn ?? "");
+    if (["DMR", "TRBO"].includes(type)) {
+      fields.push(frequency.color == null || frequency.color === "SRCH" ? "Search" : frequency.color);
+    }
+    return fields.join(", ");
+  }).join("\n");
+}
+
+function memLoadReferenceTrunk(type, siteData, talkData) {
+  const siteRows = [...memCreateLists.site.children].filter(row => !row.disabled);
+  const placeholder = memCreatePlaceholder("site");
+  const siteNames = new Set(siteRows.map(row => row.elements.namedItem("name").value.trim().toLowerCase()));
+  const sites = (siteData?.sites ?? []).filter(site => !siteNames.has(site.name.toLowerCase()));
+  if (sites.length && type === "EDS" && (sites.length !== 1 || sites[0].frequencies.length !== 1 || !placeholder)) {
+    throw new Error("EDACS SCAT uses one site and one frequency. Paste only that site and frequency into an empty site editor.");
+  }
+  if (siteRows.length - Number(!!placeholder) + sites.length > 256) {
+    throw new Error("A trunked system supports up to 256 sites. Load a smaller selection.");
+  }
+  const talkRows = [...memCreateLists.talkgroup.children];
+  const groups = new Set(talkRows.map(row => memTalkgroupGroup(row).toLowerCase()));
+  const ids = new Set(talkRows.map(row => row.elements.namedItem("id").value.trim()));
+  const talkgroups = [];
+  for (const item of talkData?.talkgroups ?? []) {
+    const id = String(item.id);
+    if (item.encrypted || ids.has(id)) continue;
+    ids.add(id);
+    groups.add(item.group_name.toLowerCase());
+    talkgroups.push(item);
+  }
+  if (talkRows.length + talkgroups.length > 500 || groups.size > 20) {
+    throw new Error("A trunked system supports up to 500 talkgroups in 20 groups. Load selected categories or rows.");
+  }
+  const siteBatch = document.createDocumentFragment();
+  for (const site of sites) {
+    const row = memAddCreateEntry("site", siteBatch);
+    row.elements.namedItem("name").value = site.name;
+    row.elements.namedItem("frequencies").value = memReferenceFrequencies(type, site);
+  }
+  const talkBatch = document.createDocumentFragment();
+  for (const item of talkgroups) {
+    const row = memAddCreateEntry("talkgroup", talkBatch);
+    row.elements.namedItem("id").value = String(item.id);
+    row.elements.namedItem("name").value = item.name;
+    row.elements.namedItem("group").value = item.group_name;
+    if (type === "MOT") {
+      row.elements.namedItem("audio").value = {A: "analog", D: "digital"}[item.mode] ?? "all";
+    }
+  }
+  if (sites.length) placeholder?.remove();
+  memCreateLists.site.append(siteBatch);
+  memCreateLists.talkgroup.append(talkBatch);
+  memSyncCreateType();
+  const summary = [`Added ${sites.length} sites and ${talkgroups.length} talkgroups.`];
+  const skippedSites = (siteData?.sites.length ?? 0) - sites.length;
+  const skippedTalks = (talkData?.talkgroups.length ?? 0) - talkgroups.length;
+  if (skippedSites) summary.push(`Skipped ${skippedSites} sites with matching names.`);
+  if (skippedTalks) summary.push(`Skipped ${skippedTalks} encrypted or duplicate talkgroups.`);
+  if (talkData?.skipped_rows.length) summary.push(`Check talkgroup rows ${talkData.skipped_rows.join(", ")} for invalid IDs.`);
+  if (["EDC", "LTR", "TRBO"].includes(type) && sites.some(site => site.frequencies.some(entry => entry.lcn == null))) {
+    summary.push("Enter the missing LCNs in the site editor before previewing.");
+  }
+  return summary;
+}
 
 element("mem-create-rr-load").addEventListener("click", () => {
-  if (operationActive || memCreateType.value !== "P25S") return;
-  const status = element("mem-create-rr-status");
-  const sitesText = element("mem-create-rr-sites").value.trim();
-  const talksText = element("mem-create-rr-talkgroups").value.trim();
-  if (!sitesText && !talksText) {
-    showStatus(status, "Paste a Sites or Talkgroups table with its headers.", true);
+  if (operationActive) return;
+  const type = memCreateType.value;
+  const kinds = type === "conventional" ? ["channels"] : type === "EDS" ? ["sites"] : ["sites", "talkgroups"];
+  const sources = kinds.map(kind => [kind, memReferenceSource(kind)]).filter(([, source]) => source);
+  if (!sources.length) {
+    showStatus(memReferenceStatus, "Open a CSV or paste a RadioReference table with its headers.", true);
+    return;
+  }
+  const [siteFile, talkFile] = ["sites", "talkgroups"].map(kind =>
+    sources.find(([sourceKind]) => sourceKind === kind)?.[1].file?.name.match(/^trs_(?:sites|tg)_(\d+)\.csv$/i)?.[1]);
+  if (siteFile && talkFile && siteFile !== talkFile) {
+    showStatus(memReferenceStatus, "The CSV filenames identify different RadioReference systems.", true);
     return;
   }
   const revision = memCreateRevision;
-  run(status, "Reading the pasted RadioReference tables…", async () => {
-    const [siteData, talkData] = await Promise.all([
-      sitesText ? request("rr-parse", {kind: "sites", text: sitesText}).then(reply => reply.json()) : null,
-      talksText ? request("rr-parse", {kind: "talkgroups", text: talksText}).then(reply => reply.json()) : null,
-    ]);
-    if (revision !== memCreateRevision || memCreateType.value !== "P25S") {
-      throw new Error("The form changed while the tables were loading. Load the pasted tables again.");
+  run(memReferenceStatus, "Reading RadioReference data…", async () => {
+    const data = Object.fromEntries(await Promise.all(sources.map(async ([kind, source]) =>
+      [kind, await memReadReference(kind, source, type)])));
+    if (revision !== memCreateRevision || memCreateType.value !== type) {
+      throw new Error("The form changed while the tables were loading. Load the tables again.");
     }
-
-    const siteRows = [...memCreateLists.site.children];
-    const placeholder = siteRows.length === 1 && siteRows[0] === initialCreateSite && !initialCreateSiteEdited;
-    const siteNames = new Set(siteRows.map(row => row.elements.namedItem("name").value.trim().toLowerCase()));
-    const sites = (siteData?.sites ?? []).filter(site => !siteNames.has(site.name.toLowerCase()));
-    if (sites.length && siteRows.length - Number(placeholder) + sites.length > 256) {
-      throw new Error("A P25 system supports up to 256 sites. Paste a smaller Sites table.");
-    }
-
-    const talkRows = [...memCreateLists.talkgroup.children];
-    const groups = new Set(talkRows.map(row => memTalkgroupGroup(row, "P25S").toLowerCase()));
-    const ids = new Set(talkRows.map(row => Number(row.elements.namedItem("id").value)));
-    const talkgroups = [];
-    for (const item of talkData?.talkgroups ?? []) {
-      if (item.encrypted || ids.has(item.id)) continue;
-      ids.add(item.id);
-      groups.add(item.group_name.toLowerCase());
-      talkgroups.push(item);
-    }
-    if (talkgroups.length && (talkRows.length + talkgroups.length > 500 || groups.size > 20)) {
-      throw new Error("A P25 system supports up to 500 talkgroups in 20 groups. Paste selected categories or rows.");
-    }
-    const siteBatch = document.createDocumentFragment();
-    for (const site of sites) {
-      const row = memAddCreateEntry("site", siteBatch);
-      row.elements.namedItem("name").value = site.name;
-      row.elements.namedItem("frequencies").value = site.frequencies.map(entry => entry.mhz).join("\n");
-    }
-    const talkBatch = document.createDocumentFragment();
-    for (const item of talkgroups) {
-      const row = memAddCreateEntry("talkgroup", talkBatch);
-      row.elements.namedItem("id").value = String(item.id);
-      row.elements.namedItem("name").value = item.name;
-      row.elements.namedItem("group").value = item.group_name;
-    }
-    if (sites.length && placeholder) initialCreateSite.remove();
-    memCreateLists.site.append(siteBatch);
-    memCreateLists.talkgroup.append(talkBatch);
-    memSyncCreateType();
+    const summary = type === "conventional" ? memLoadReferenceChannels(data.channels) :
+      memLoadReferenceTrunk(type, data.sites, data.talkgroups);
     memClearCreatePreview();
-    const skippedSites = (siteData?.sites.length ?? 0) - sites.length;
-    const skippedTalks = (talkData?.talkgroups.length ?? 0) - talkgroups.length;
-    const invalidRows = talkData?.skipped_rows ?? [];
-    const summary = [`Added ${sites.length} sites and ${talkgroups.length} talkgroups to the form.`];
-    if (skippedSites) summary.push(`Skipped ${skippedSites} sites with matching names.`);
-    if (skippedTalks) summary.push(`Skipped ${skippedTalks} encrypted or duplicate talkgroups.`);
-    if (invalidRows.length) summary.push(`Check talkgroup rows ${invalidRows.join(", ")} for missing or invalid IDs.`);
-    showStatus(status, summary.join(" "));
+    showStatus(memReferenceStatus, summary.join(" "));
   });
 });
 

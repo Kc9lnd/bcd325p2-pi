@@ -213,18 +213,18 @@ Live refresh pauses when the tab is in the background or during a programming op
 
 Under **Scanner display and controls**, use **Read enabled keys** to see the system and site quick keys that are on across all ten pages. Each enabled key lists the saved systems or the parent systems of sites assigned to it. The list stays visible while the scanner display cycles and updates when you use **Turn on** or **Turn off**. Use **Refresh enabled keys** after making changes with the keypad or on the scanner.
 
-## Import sites and talkgroups from RadioReference
+## Import from RadioReference into a saved system
 
-Open **RadioReference import** in the browser. Go to the trunked system in the [RadioReference database](https://www.radioreference.com/db/) and download the **Sites CSV** and **Talkgroups CSV** from its download page, or copy each table with its column headers and paste it into the corresponding box. If you only need one site, choose **Enter one site by hand** and paste its frequencies.
+Under **Manage scanner memory → Add or edit saved systems → Add a system**, open **Import into an existing P25 or MotoTRBO system**. Go to the trunked system in the [RadioReference database](https://www.radioreference.com/db/) and download the **Sites CSV** and **Talkgroups CSV** from its download page, or copy each table with its column headers and paste it into the corresponding box. If you only need one site, choose **Enter one site by hand** and paste its frequencies.
 
 1. Select **Load sites** and **Load talkgroups** for the sources you have. Parsing runs locally on your Pi without accessing the scanner or signing in to RadioReference. The scanner does not need both files to add to one of its existing systems.
-2. Select a destination. You can create a **new P25 Standard** system or use **Read existing systems** to choose a stored P25 or MotoTRBO system. If names match, compare the scanner memory indices.
+2. Use **Read existing systems** to choose a stored P25 Standard or MotoTRBO system. If names match, compare the scanner memory indices.
 3. Check only the sites and talkgroups you want. Filter the talkgroups by category, name, or decimal ID. Entries marked fully encrypted are unavailable for selection. Labels are shortened to 16 characters for the scanner screen.
 4. For MotoTRBO, enter the published LCN for each selected frequency. Set a published color code or choose **Search**. The app does not infer LCNs from the frequency order.
 5. Under **Choose sites**, open **Edit new site options** to adjust the scanner name, frequencies, quick key, attenuation, modulation, or GPS location for each selected site.
 6. Select **Preview RadioReference import**. Check the destination, the four-decimal frequencies sent to the radio, and which existing names or IDs will be skipped. Then select **Write selected entries** and confirm.
 
-The importer adds sites and talkgroups to your selected system. It keeps an existing site with the same scanner name and keeps previously programmed talkgroup IDs. Use **Manage scanner memory** or **DMR sites** for edits to saved rows. To change the destination talkgroup group, enter a new group name or the exact name of an existing group. If your existing system has 500 talkgroup entries, create a new P25 system and select the subset you want. A site-only new P25 system starts in ID Search.
+The importer adds sites and talkgroups to your selected system. It keeps an existing site with the same scanner name and keeps previously programmed talkgroup IDs. Use **Manage scanner memory** or **DMR sites** for edits to saved rows. To change the destination talkgroup group, enter a new group name or the exact name of an existing group. If your existing system has 500 talkgroup entries, create a new P25 system and select the subset you want. You can use **Import from RadioReference** under **Add a system** to preview a new system.
 
 Known filenames of the form `trs_sites_<id>.csv` and `trs_tg_<id>.csv` must have matching IDs when used together. With pasted or renamed sources, make sure they are from the same system. Download privileges are managed by RadioReference. This workflow uses files or text that you provide and does not request RadioReference credentials.
 
@@ -234,7 +234,7 @@ For an existing MotoTRBO system, **DMR sites → Read DMR systems → Add a new 
 
 ## Add a P25 Standard trunked system
 
-In the web app, select **P25 trunking**, then **Load example**. Replace the example names, site frequencies, and talkgroup IDs with your real values. You can also open your own JSON file. Select **Preview P25 system**, review the site and talkgroup rows, and select **Write new P25 system**. It adds a new system and leaves existing systems alone. Use a unique name for the first hardware test.
+In the web app, choose **Add a system**, select **P25 Standard Trunk**, and open **P25 system JSON**. Select **Load example**. Replace the example names, site frequencies, and talkgroup IDs with your real values. You can also open your own JSON file. Select **Preview P25 system**, review the site and talkgroup rows, and select **Write new P25 system**. It adds a new system and leaves existing systems alone. Use a unique name for the first hardware test.
 
 - **System** — name, ID Search or ID Scan, priority ID scanning, delay, system number tag, digital AGC.
 - **Site** — name, control and alternate frequencies, quick key, hold time, lockout, modulation, attenuation, startup key, and GPS location.
@@ -260,7 +260,11 @@ Open **Manage scanner memory**, then choose **Add a system** from **Add or edit 
 
 Opening **Add a system** reads the saved quick key assignments. Use **Refresh quick key assignments** to read them again. The dropdown identifies the saved system or site using a key, and selecting a shared key shows every saved assignment. Conventional systems use a system quick key. Trunked systems use a quick key for each site. In the conventional CSV form, select **Read quick key assignments**.
 
-For **P25 Standard Trunk**, enter a system name and open **Paste RadioReference tables**. Paste the Sites table, the Talkgroups table, or both, including their headers. You can also paste the corresponding CSV contents. **Load pasted sites and talkgroups** puts the entries into the form for editing and uses the RadioReference categories as talkgroup groups. Duplicate entries and fully encrypted talkgroups are skipped. The form accepts up to 256 sites and 500 talkgroups in up to 20 groups. Copy a subset of a larger system, then preview the programming before writing it to the scanner.
+Choose the system type and open **Import from RadioReference**. Paste a table with its column headers or choose the corresponding CSV, then select **Load into the editor**. Conventional systems accept channel tables. Trunked systems accept sites and talkgroups, with one site and one frequency for EDACS SCAT.
+
+The app uses RadioReference categories as group names when available. Conventional imports recognize compatible PL, DPL, NAC, and DMR color codes. Check the import message for skipped entries and frequencies adjusted to USB precision. For EDACS Wide/Narrow, LTR, and MotoTRBO, check the site's LCNs and enter any the source omitted. Use **Preview new system** to review everything before writing.
+
+For files in the programmer's own formats, open **Conventional CSV (programmer format)** or **P25 system JSON** inside **Add a system** after choosing the matching system type.
 
 | System type | Details to enter |
 | --- | --- |

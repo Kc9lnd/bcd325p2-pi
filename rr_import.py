@@ -7,14 +7,14 @@ import unicodedata
 
 from dmr import row_from_reply
 from memory import containers, content_signature, get_rows, get_system, get_systems, system_summary
-from scanner import ScannerError, frequency
+from scanner import ScannerError, frequency, validate_channel_options
 from trunk import (
     TRN_FIELD_COUNT, TRN_ID_FORMAT, entries, fields, frequency_entry, integer, label,
-    has_site_options, program_p25, set_site, validate_p25, validate_site_options, verify_name, verify_site,
+    has_site_options, program_p25, set_site, trunk_id, validate_p25, validate_site_options, verify_name, verify_site,
 )
 
 MAX_SOURCE_ROWS = 20000
-FIELD_FREQUENCIES = re.compile(r"freq(?:uencies|uency|s)?(?:\s*0?1)?(?:\s+mhz)?$")
+FIELD_FREQUENCIES = re.compile(r"freq(?:uencies|uency|s)?(?:\s*[0-9]+)?(?:\s+mhz)?$")
 
 
 def key(text):
@@ -66,24 +66,41 @@ def cell(row, index):
     return row[index] if index is not None and index < len(row) else ""
 
 
+def source_integer(value, label, low, high):
+    if not re.fullmatch(r"[0-9]{1,8}", value):
+        raise ValueError(f"{label} must be an integer from {low} to {high}")
+    return integer(int(value), label, low, high)
+
+
 def site_frequencies(cells):
-    tokens = [token for entry in cells for token in re.split(r"[\s,;|]+", entry) if token]
+    # Some site tables show the LCN before a frequency or in parentheses after it.
+    text = " ".join(re.sub(r"^[0-9]{1,4}\s+N/A$", "N/A", entry, flags=re.I) for entry in cells)
+    text = re.sub(r"(?<![\w.])([0-9]{1,4})(?:\s*[:=]\s*|\s+)(\d{2,3}\.\d+)", r"\2(\1)", text)
+    text = re.sub(r"(\d\.[0-9]+[cad*]?)\s+\(([0-9]{1,4})\)", r"\1(\2)", text, flags=re.I)
+    text = re.sub(r"\(([0-9]{1,4})\)\s*(\d{2,3}\.\d+)", r"\2(\1)", text)
+    tokens = [token for token in re.split(r"[\s,;|]+", text) if token]
     recorded = {}
     for token in tokens:
-        match = re.fullmatch(r"(\d{2,3}\.\d{1,6})([cCaA*]?)", token, re.ASCII)
+        if re.fullmatch(r"(?:N/A|0\.0+)(?:\([0-9]{1,4}\))?", token, re.I):
+            continue
+        match = re.fullmatch(r"(\d{2,3}\.\d{1,6})([cad*]?)(?:\(([0-9]{1,4})\))?", token, re.I | re.ASCII)
         if not match:
             raise ValueError(f"Unrecognized site frequency {token!r}. Use MHz values such as 851.0125c.")
-        mhz = match[1]
-        marker = match[2].lower()
+        mhz, marker, lcn = match.groups()
         frequency_entry(mhz)
-        recorded[mhz] = recorded.get(mhz, False) or bool(marker)
-    return [{"mhz": mhz, "control": status} for mhz, status in recorded.items()]
+        index = Decimal(mhz), lcn
+        entry = recorded.setdefault(index, {"mhz": mhz, "control": False})
+        entry["control"] = entry["control"] or bool(marker)
+        if lcn is not None:
+            entry["lcn"] = int(lcn)
+    return list(recorded.values())
 
 
 def parse_sites(text):
     header = None
     sites = []
     labels = set()
+    sites_by_name = {}
     for line, row in text_rows(text):
         keys = [key(value) for value in row]
         freq_column = next((pos for pos, field in enumerate(keys)
@@ -92,25 +109,63 @@ def parse_sites(text):
         if name_column is None and "rfss" not in keys:
             name_column = column(keys, ("site",))
         if freq_column is not None and name_column is not None:
-            header = name_column, freq_column
+            frequency_columns = [pos for pos in range(freq_column, len(keys))
+                                 if not keys[pos] or FIELD_FREQUENCIES.fullmatch(keys[pos])]
+            header = (name_column, frequency_columns, column(keys, ("lcn", "logical channel number")),
+                      column(keys, ("color code", "colour code", "cc")), len(row))
             continue
         if header is None:
             continue
-        source_name = cell(row, header[0])
-        if not source_name or not cell(row, header[1]):
+        name_pos, freq_positions, lcn_pos, color_pos, width = header
+        source_name = cell(row, name_pos)
+        if not source_name or not any(cell(row, pos) for pos in freq_positions):
             raise ValueError(f"Site table row {line}: missing site name or frequencies.")
         try:
-            frequencies = site_frequencies(row[header[1]:])
+            # Preserve CSV exports that put additional frequencies after the last header.
+            frequencies = site_frequencies([*(cell(row, pos) for pos in freq_positions), *row[width:]])
+            lcn, color = cell(row, lcn_pos), cell(row, color_pos)
+            if lcn or color:
+                if len(frequencies) != 1:
+                    raise ValueError("Use one frequency per row with separate LCN or color code columns.")
+                if lcn:
+                    frequencies[0]["lcn"] = source_integer(lcn, "LCN", 0, 4094)
+                if color:
+                    frequencies[0]["color"] = ("SRCH" if color.upper() in {"SEARCH", "SRCH"} else
+                                               source_integer(color, "Color code", 0, 15))
         except ValueError as error:
             raise ValueError(f"Site table row {line}: {error}") from error
-        radio_name = unique_scanner_label(source_name, f"Site {len(sites) + 1}", labels)
-        sites.append({"name": radio_name, "source_name": source_name, "frequencies": frequencies})
+        if not frequencies:
+            continue
+        separate_frequencies = lcn_pos is not None or color_pos is not None
+        existing = sites_by_name.get(source_name) if separate_frequencies else None
+        if existing is not None:
+            existing["frequencies"].extend(frequencies)
+        else:
+            radio_name = unique_scanner_label(source_name, f"Site {len(sites) + 1}", labels)
+            site = {"name": radio_name, "source_name": source_name, "frequencies": frequencies}
+            sites.append(site)
+            if separate_frequencies:
+                sites_by_name[source_name] = site
     if not sites:
         raise ValueError("No sites found. Use the Sites CSV or copy the site table with its Name and Frequencies headers.")
     return {"sites": sites}
 
 
-def parse_talkgroups(text):
+def source_talkgroup_id(value, kind):
+    value = re.sub(r"\s+Online$", "", value, flags=re.I)
+    if kind == "LTR" and re.fullmatch(r"[0-9]{1,6}", value):
+        digits = value.zfill(6)
+        value = f"{digits[0]}-{digits[1:3]}-{digits[3:]}"
+    if kind == "EDC" and (afs := re.fullmatch(r"([0-9]{1,2})-([0-7]{3})", value)):
+        value = int(afs[1]) * 128 + int(afs[2], 8)
+    if kind is None:
+        return source_integer(value, "Talkgroup ID", 1, 16777215)
+    if kind != "LTR" and isinstance(value, str):
+        value = source_integer(value, "Talkgroup ID", 1, 16777215)
+    return trunk_id(value, kind)
+
+
+def parse_talkgroups(text, kind=None):
     header = None
     category = ""
     talkgroups = []
@@ -120,6 +175,8 @@ def parse_talkgroups(text):
     for line, row in text_rows(text):
         keys = [key(value) for value in row]
         id_column = column(keys, ("decimal", "dec", "talkgroup id", "tgid"))
+        if kind in {"LTR", "EDC"} and id_column is None:
+            id_column = column(keys, ("afs", "ltr", "a hh ggg"))
         alpha_column = column(keys, ("alpha tag", "name"))
         description_column = column(keys, ("description", "desc"))
         if id_column is not None and (alpha_column is not None or description_column is not None):
@@ -132,27 +189,97 @@ def parse_talkgroups(text):
         if header is None:
             continue
         index, alpha, desc, mode, group, tag = header
-        match = re.fullmatch(r"([0-9]{1,8})(?:\s*Online)?", cell(row, index), re.IGNORECASE)
-        if not match or not 0 < int(match[1]) <= 16777215:
+        try:
+            tgid = source_talkgroup_id(cell(row, index), kind)
+        except ValueError:
             if len(skipped) < 8:
                 skipped.append(line)
             continue
-        tgid = int(match[1])
         source_name = cell(row, alpha) or cell(row, desc) or f"TG {tgid}"
         source_mode = cell(row, mode)
         source_category = cell(row, group) or category or cell(row, tag) or "Uncategorized"
         if source_category not in group_names:
             group_names[source_category] = unique_scanner_label(
                 source_category, "Talkgroups", group_labels)
-        # The table uses uppercase E/Enc for fully encrypted talkgroups.
         encryption = bool(re.search(r"(?:Enc|^ENC$|^[ADTM]E$|^E$|\bEncrypted\b)", source_mode))
         talkgroups.append({"id": tgid, "name": scanner_label(source_name, f"TG {tgid}"),
                            "source_name": source_name, "description": cell(row, desc),
                            "category": source_category, "group_name": group_names[source_category],
                            "mode": source_mode, "encrypted": encryption})
     if not talkgroups:
-        raise ValueError("No talkgroups found. Use the Talkgroups CSV or copy the table with its DEC and Alpha Tag headers.")
+        raise ValueError("No valid talkgroups found. Include the talkgroup ID and Alpha Tag headers and check the system type.")
     return {"talkgroups": talkgroups, "skipped_rows": skipped}
+
+
+CONVENTIONAL_MODES = {"FM": ("FM", "analog"), "FMN": ("NFM", "analog"), "NFM": ("NFM", "analog"),
+                      "AM": ("AM", "analog"), "WFM": ("WFM", "analog"),
+                      "P25": ("AUTO", "digital"), "DMR": ("AUTO", "digital"),
+                      "TRBO": ("AUTO", "digital"), "MOTOTRBO": ("AUTO", "digital"),
+                      "": ("AUTO", "all")}
+
+
+def channel_tone(value):
+    tone = value.upper()
+    if tone in {"", "CSQ"}:
+        return {"analog_tone": "Off"} if tone else {}
+    if match := re.fullmatch(r"(\d{2,3}(?:\.\d)?)\s*(?:PL|CTCSS)", tone):
+        return {"analog_tone": f"CTCSS {match[1]}"}
+    if match := re.fullmatch(r"([0-7]{3})\s*(?:DPL|DCS)", tone):
+        return {"analog_tone": f"DCS {match[1]}"}
+    if match := re.fullmatch(r"(?:NAC\s*([0-9A-F]{1,3})|([0-9A-F]{1,3})\s*NAC)", tone):
+        return {"digital_code": f"NAC {match[1] or match[2]}"}
+    if match := re.fullmatch(r"(?:CC\s*(\d{1,2})|(\d{1,2})\s*CC)(?:\s+(?:TG|SL|TS).*|$)", tone):
+        return {"digital_code": f"CC {int(match[1] or match[2])}"}
+    raise ValueError(f"Unsupported tone {value!r}")
+
+
+def parse_channels(text):
+    header = None
+    category = ""
+    channels = []
+    skipped = []
+    group_names = {}
+    group_labels = set()
+    for line, row in text_rows(text):
+        keys = [key(value) for value in row]
+        freq_pos = column(keys, ("frequency", "frequency mhz", "freq"))
+        alpha = column(keys, ("alpha tag", "name"))
+        description = column(keys, ("description", "desc"))
+        if freq_pos is not None and (alpha is not None or description is not None):
+            header = (freq_pos, alpha, description, column(keys, ("mode", "modulation")),
+                      column(keys, ("tone",)), column(keys, ("subcategory", "category", "group", "tag")))
+            continue
+        if len(row) == 1 and not re.match(r"^\d+\.\d", row[0]):
+            category = row[0]
+            continue
+        if header is None:
+            continue
+        freq_pos, alpha, description, mode_pos, tone_pos, group_pos = header
+        try:
+            mhz = cell(row, freq_pos)
+            serial_mhz = frequency_entry(mhz)["serial_mhz"]
+            mode = cell(row, mode_pos).upper()
+            if mode not in CONVENTIONAL_MODES:
+                raise ValueError(f"Unsupported mode {mode!r}")
+            modulation, audio = CONVENTIONAL_MODES[mode]
+            tones = channel_tone(cell(row, tone_pos))
+            if tones and audio == "all":
+                audio = "digital" if "digital_code" in tones else "analog"
+            if tones == {"analog_tone": "Off"} and audio == "digital":
+                tones = {}
+            options = validate_channel_options(tones, audio)
+            source_group = cell(row, group_pos) or category or "Channels"
+            if source_group not in group_names:
+                group_names[source_group] = unique_scanner_label(source_group, "Channels", group_labels)
+            name = scanner_label(cell(row, alpha) or cell(row, description), mhz)
+            channels.append({"group": group_names[source_group], "name": name, "frequency": serial_mhz,
+                             "source_frequency": mhz, "modulation": modulation, "audio": audio, **options})
+        except ValueError as error:
+            skipped.append({"line": line, "reason": str(error)})
+    if not channels:
+        detail = f" Row {skipped[0]['line']}: {skipped[0]['reason']}." if skipped else ""
+        raise ValueError("No usable channels found. Include the Frequency and Alpha Tag headers." + detail)
+    return {"channels": channels, "skipped_rows": skipped[:8], "skipped_count": len(skipped)}
 
 
 def targets(radio):

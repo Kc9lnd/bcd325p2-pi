@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.6</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.16.0</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -136,9 +136,6 @@
       <a href="#settings-title">Scanner settings</a>
       <a href="#tone-out-title">Fire Tone-Out</a>
       <a href="#weather-title">Weather alerts</a>
-      <a href="#rr-title">RadioReference import</a>
-      <a href="#import-title">Conventional</a>
-      <a href="#p25-title">P25 trunking</a>
       <a href="#dmr-title">DMR sites</a>
     </nav>
 
@@ -205,6 +202,33 @@
             </label>
             <label>System name <input name="system_name" required maxlength="16"></label>
           </div>
+          <details id="mem-create-rr">
+            <summary>Import from RadioReference</summary>
+            <p>Copy a table with its headers from the <a href="https://www.radioreference.com/db/" target="_blank" rel="noopener noreferrer">RadioReference database</a>, or open its CSV. Loaded entries can be edited before you preview and write.</p>
+            <div class="rr-sources">
+              <div id="mem-create-rr-channel-source">
+                <label for="mem-create-rr-channels-file">Channels CSV</label>
+                <input type="file" id="mem-create-rr-channels-file">
+                <label for="mem-create-rr-channels">Or paste the channel table</label>
+                <textarea id="mem-create-rr-channels" rows="5" spellcheck="false" placeholder="Include Frequency and Alpha Tag headers"></textarea>
+              </div>
+              <div id="mem-create-rr-site-source" hidden>
+                <label for="mem-create-rr-sites-file">Sites CSV</label>
+                <input type="file" id="mem-create-rr-sites-file">
+                <label for="mem-create-rr-sites">Or paste the sites table</label>
+                <textarea id="mem-create-rr-sites" rows="5" spellcheck="false" placeholder="Include the site names and frequencies"></textarea>
+              </div>
+              <div id="mem-create-rr-talk-source" hidden>
+                <label for="mem-create-rr-talkgroups-file">Talkgroups CSV</label>
+                <input type="file" id="mem-create-rr-talkgroups-file">
+                <label for="mem-create-rr-talkgroups">Or paste the talkgroups table</label>
+                <textarea id="mem-create-rr-talkgroups" rows="5" spellcheck="false" placeholder="Include the ID and Alpha Tag headers"></textarea>
+              </div>
+            </div>
+            <p id="mem-create-rr-site-hint" hidden></p>
+            <button type="button" id="mem-create-rr-load">Load into the editor</button>
+            <p id="mem-create-rr-status" class="feedback" role="status"></p>
+          </details>
           <fieldset class="entry-fields" id="mem-create-conventional">
             <legend>Conventional channels</legend>
             <label for="mem-create-quick-key">System quick key</label>
@@ -230,20 +254,6 @@
               </label>
             </div>
             <small id="mem-create-dmr-hint" hidden>Requires the DMR upgrade on the scanner.</small>
-            <details id="mem-create-rr" hidden>
-              <summary>Paste RadioReference tables</summary>
-              <p>Copy the Sites and Talkgroups tables with their headers, or paste the corresponding CSV contents. You can load either table or both together, then edit the entries before previewing.</p>
-              <div class="settings-grid">
-                <label for="mem-create-rr-sites">Sites table
-                  <textarea id="mem-create-rr-sites" rows="5" spellcheck="false" placeholder="Include the site names and frequencies"></textarea>
-                </label>
-                <label for="mem-create-rr-talkgroups">Talkgroups table
-                  <textarea id="mem-create-rr-talkgroups" rows="5" spellcheck="false" placeholder="Include the DEC and Alpha Tag headers"></textarea>
-                </label>
-              </div>
-              <button type="button" id="mem-create-rr-load">Load pasted sites and talkgroups</button>
-              <p id="mem-create-rr-status" class="feedback" role="status"></p>
-            </details>
             <div id="mem-create-sites"></div>
             <button type="button" data-add-entry="site">Add another site</button>
             <fieldset class="entry-fields" id="mem-create-group">
@@ -267,6 +277,171 @@
           </div>
           <button type="button" class="primary" id="mem-create-write">Write new system to scanner</button>
         </section>
+        <details class="preview">
+          <summary>Import into an existing P25 or MotoTRBO system</summary>
+          <p>Open your trunked system in the <a href="https://www.radioreference.com/db/" target="_blank" rel="noopener noreferrer">RadioReference database</a>. Use the site or talkgroup CSV, or copy the table with its headers.</p>
+          <div class="rr-sources">
+            <div>
+              <label for="rr-site-file">Sites CSV</label>
+              <input type="file" id="rr-site-file">
+              <label for="rr-site-paste">Or paste the sites table</label>
+              <textarea id="rr-site-paste" rows="3" spellcheck="false" placeholder="Include the site names and frequencies"></textarea>
+              <button type="button" id="rr-parse-sites">Load sites</button>
+              <details class="rr-manual">
+                <summary>Enter one site by hand</summary>
+                <label for="rr-manual-site">Site name</label><input id="rr-manual-site">
+                <label for="rr-manual-frequencies">Site frequencies (MHz)</label>
+                <textarea id="rr-manual-frequencies" rows="2" spellcheck="false" placeholder="Separate frequencies with spaces or commas"></textarea>
+                <button type="button" id="rr-manual-load">Load this site</button>
+              </details>
+            </div>
+            <div>
+              <label for="rr-tg-file">Talkgroups CSV</label>
+              <input type="file" id="rr-tg-file">
+              <label for="rr-tg-paste">Or paste the talkgroups table</label>
+              <textarea id="rr-tg-paste" rows="3" spellcheck="false" placeholder="Include the DEC and Alpha Tag headers"></textarea>
+              <button type="button" id="rr-parse-tg">Load talkgroups</button>
+            </div>
+          </div>
+          <p class="feedback" id="rr-status" role="status"></p>
+
+          <div id="rr-selection" hidden>
+            <div class="settings-grid">
+              <div><label for="rr-target">Destination</label><select id="rr-target"><option value="">Choose a saved system</option></select></div>
+              <div><label for="rr-group">Talkgroup group</label><input id="rr-group" maxlength="16" value="RR Talkgroups"></div>
+            </div>
+            <div class="actions"><button type="button" id="rr-read-targets">Read existing systems</button></div>
+
+            <section class="preview" id="rr-site-section" hidden aria-labelledby="rr-site-heading">
+              <h3 id="rr-site-heading">Choose sites</h3>
+              <div class="actions">
+                <label for="rr-common-quick-key">Quick key for selected sites</label>
+                <input type="number" id="rr-common-quick-key" min="0" max="99" step="1" placeholder="None">
+                <button type="button" id="rr-fill-quick-keys">Set key on selected sites</button>
+              </div>
+              <div class="table-scroll" tabindex="0" aria-label="RadioReference sites">
+                <table>
+                  <thead><tr><th scope="col">Use</th><th scope="col">Site</th><th scope="col">Frequencies</th></tr></thead>
+                  <tbody id="rr-site-rows"></tbody>
+                </table>
+              </div>
+              <p id="rr-dmr-help" hidden>For each selected DMR site, enter the published LCN for every frequency. Choose Search when the color code is unknown.</p>
+              <div class="table-scroll" id="rr-dmr-area" hidden tabindex="0" aria-label="DMR frequency details">
+                <table>
+                  <thead><tr><th scope="col">Site</th><th scope="col">MHz</th><th scope="col">LCN</th><th scope="col">Color code</th></tr></thead>
+                  <tbody id="rr-dmr-rows"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="preview" id="rr-talk-section" hidden aria-labelledby="rr-talk-heading">
+              <h3 id="rr-talk-heading">Choose talkgroups</h3>
+              <div class="settings-grid">
+                <div><label for="rr-category">Category</label><select id="rr-category"></select></div>
+                <div><label for="rr-filter">Filter by name or ID</label><input id="rr-filter" type="search"></div>
+              </div>
+              <div class="actions">
+                <button type="button" id="rr-select-visible">Select visible</button>
+                <button type="button" id="rr-clear-talkgroups">Clear talkgroup selection</button>
+              </div>
+              <p id="rr-talk-count" role="status"></p>
+              <div class="table-scroll" tabindex="0" aria-label="RadioReference talkgroups">
+                <table>
+                  <thead><tr><th scope="col">Use</th><th scope="col">ID</th><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Mode</th></tr></thead>
+                  <tbody id="rr-talk-rows"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <div class="actions"><button type="button" class="primary" id="rr-preview-button">Preview RadioReference import</button></div>
+          </div>
+
+          <section class="preview" id="rr-preview" hidden aria-labelledby="rr-preview-heading">
+            <h3 id="rr-preview-heading">Review import</h3>
+            <p id="rr-summary"></p>
+            <p id="rr-skipped"></p>
+            <div class="table-scroll" tabindex="0" aria-label="Entries to program">
+              <table>
+                <thead><tr><th scope="col">Type</th><th scope="col">Entry</th><th scope="col">Value to write</th></tr></thead>
+                <tbody id="rr-preview-rows"></tbody>
+              </table>
+            </div>
+            <button type="button" class="primary" id="rr-write">Write selected entries</button>
+          </section>
+        </details>
+        <details class="preview" id="mem-create-csv">
+          <summary>Conventional CSV (programmer format)</summary>
+          <p>Choose your channel list and review it before writing to the scanner.</p>
+          <form id="import-form">
+            <label for="system">System name</label>
+            <input id="system" name="system" type="text" maxlength="16" placeholder="e.g. Local Weather" required>
+            <small>Up to 16 characters. Use a new name for each system.</small>
+            <label for="conventional-quick-key">System quick key</label>
+            <select id="conventional-quick-key" name="quick_key"><option value="">None</option></select>
+            <div>
+              <button type="button" data-read-new-key-usage>Read quick key assignments</button>
+              <p class="feedback" role="status"></p>
+            </div>
+            <label for="channels">Open a channel CSV (optional)</label>
+            <input id="channels" name="channels" type="file" aria-describedby="csv-help">
+            <small id="csv-help">Choose a CSV from Files or paste its contents below. Scanner snapshots are JSON.</small>
+            <label for="csv-text">Channel list (CSV)</label>
+            <textarea id="csv-text" rows="5" spellcheck="false"
+                      placeholder="group,name,frequency_mhz,modulation,audio_type"></textarea>
+            <div class="actions">
+              <button class="primary" type="submit" id="preview-button">Preview channels</button>
+              <button type="button" id="csv-example">Load example CSV</button>
+              <a href="/example-channels.csv" download>Download example CSV</a>
+            </div>
+          </form>
+          <p class="feedback" id="import-status" role="status"></p>
+          <section class="preview" id="preview" hidden aria-labelledby="preview-title">
+            <h3 id="preview-title">Channel preview</h3>
+            <p id="preview-count"></p>
+            <div class="table-scroll" tabindex="0" aria-label="Channel preview table">
+              <table>
+                <thead><tr>
+                  <th scope="col">Group</th><th scope="col">Channel</th>
+                  <th scope="col">MHz</th><th scope="col">Mode</th><th scope="col">Audio</th>
+                </tr></thead>
+                <tbody id="preview-rows"></tbody>
+              </table>
+            </div>
+            <button class="primary" id="program" type="button">Write new system to scanner</button>
+          </section>
+        </details>
+        <details class="preview" id="mem-create-json">
+          <summary>P25 system JSON</summary>
+          <p>Enter each site’s control and alternate frequencies and the talkgroups you want to scan.</p>
+          <form id="p25-form">
+            <div class="actions">
+              <button type="button" id="p25-example">Load example</button>
+              <a href="/example-p25.json" download>Download example JSON</a>
+              <label class="file-label" for="p25-file">Open JSON file</label>
+              <input type="file" id="p25-file">
+            </div>
+            <label for="p25-json">P25 system JSON</label>
+            <textarea id="p25-json" rows="10" spellcheck="false" required
+                      placeholder="Load the example, then replace the names, frequencies, and talkgroup IDs."></textarea>
+            <div class="actions">
+              <button class="primary" type="submit">Preview P25 system</button>
+            </div>
+          </form>
+          <p class="feedback" id="p25-status" role="status"></p>
+          <section class="preview" id="p25-preview" hidden aria-labelledby="p25-preview-title">
+            <h3 id="p25-preview-title">P25 preview</h3>
+            <p id="p25-count"></p>
+            <p id="p25-precision" hidden>The scanner’s USB format carries four decimal places. Verify the exact tuned frequencies on the scanner after writing.</p>
+            <div class="table-scroll" tabindex="0" aria-label="Sites and talkgroups">
+              <table>
+                <thead><tr><th scope="col">Type</th><th scope="col">Site or group</th>
+                  <th scope="col">Frequency or talkgroup</th><th scope="col">Value sent</th></tr></thead>
+                <tbody id="p25-rows"></tbody>
+              </table>
+            </div>
+            <button class="primary" id="p25-program" type="button">Write new P25 system</button>
+          </section>
+        </details>
       </section>
 
       <div id="mem-system-info" hidden>
@@ -586,175 +761,6 @@
         <div class="settings-grid" id="weather-fields"></div>
         <div class="actions"><button class="primary" type="submit">Save weather settings</button></div>
       </form>
-    </section>
-
-    <section class="import full-width" aria-labelledby="rr-title">
-      <h2 id="rr-title">Import from RadioReference</h2>
-      <p>Open your trunked system in the <a href="https://www.radioreference.com/db/" target="_blank" rel="noopener noreferrer">RadioReference database</a>. Use the site or talkgroup CSV, or copy the table with its headers.</p>
-      <div class="rr-sources">
-        <div>
-          <label for="rr-site-file">Sites CSV</label>
-          <input type="file" id="rr-site-file">
-          <label for="rr-site-paste">Or paste the sites table</label>
-          <textarea id="rr-site-paste" rows="3" spellcheck="false" placeholder="Include the site names and frequencies"></textarea>
-          <button type="button" id="rr-parse-sites">Load sites</button>
-          <details class="rr-manual">
-            <summary>Enter one site by hand</summary>
-            <label for="rr-manual-site">Site name</label><input id="rr-manual-site">
-            <label for="rr-manual-frequencies">Site frequencies (MHz)</label>
-            <textarea id="rr-manual-frequencies" rows="2" spellcheck="false" placeholder="Separate frequencies with spaces or commas"></textarea>
-            <button type="button" id="rr-manual-load">Load this site</button>
-          </details>
-        </div>
-        <div>
-          <label for="rr-tg-file">Talkgroups CSV</label>
-          <input type="file" id="rr-tg-file">
-          <label for="rr-tg-paste">Or paste the talkgroups table</label>
-          <textarea id="rr-tg-paste" rows="3" spellcheck="false" placeholder="Include the DEC and Alpha Tag headers"></textarea>
-          <button type="button" id="rr-parse-tg">Load talkgroups</button>
-        </div>
-      </div>
-      <p class="feedback" id="rr-status" role="status"></p>
-
-      <div id="rr-selection" hidden>
-        <div class="settings-grid">
-          <div><label for="rr-target">Destination</label><select id="rr-target"><option value="">New P25 Standard system</option></select></div>
-          <div id="rr-name-box"><label for="rr-name">New system name</label><input id="rr-name" maxlength="16" placeholder="e.g. MARRS Local"></div>
-          <div><label for="rr-group">Talkgroup group</label><input id="rr-group" maxlength="16" value="RR Talkgroups"></div>
-        </div>
-        <div class="actions"><button type="button" id="rr-read-targets">Read existing systems</button></div>
-
-        <section class="preview" id="rr-site-section" hidden aria-labelledby="rr-site-heading">
-          <h3 id="rr-site-heading">Choose sites</h3>
-          <div class="actions">
-            <label for="rr-common-quick-key">Quick key for selected sites</label>
-            <input type="number" id="rr-common-quick-key" min="0" max="99" step="1" placeholder="None">
-            <button type="button" id="rr-fill-quick-keys">Set key on selected sites</button>
-          </div>
-          <div class="table-scroll" tabindex="0" aria-label="RadioReference sites">
-            <table>
-              <thead><tr><th scope="col">Use</th><th scope="col">Site</th><th scope="col">Frequencies</th></tr></thead>
-              <tbody id="rr-site-rows"></tbody>
-            </table>
-          </div>
-          <p id="rr-dmr-help" hidden>For each selected DMR site, enter the published LCN for every frequency. Choose Search when the color code is unknown.</p>
-          <div class="table-scroll" id="rr-dmr-area" hidden tabindex="0" aria-label="DMR frequency details">
-            <table>
-              <thead><tr><th scope="col">Site</th><th scope="col">MHz</th><th scope="col">LCN</th><th scope="col">Color code</th></tr></thead>
-              <tbody id="rr-dmr-rows"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <section class="preview" id="rr-talk-section" hidden aria-labelledby="rr-talk-heading">
-          <h3 id="rr-talk-heading">Choose talkgroups</h3>
-          <div class="settings-grid">
-            <div><label for="rr-category">Category</label><select id="rr-category"></select></div>
-            <div><label for="rr-filter">Filter by name or ID</label><input id="rr-filter" type="search"></div>
-          </div>
-          <div class="actions">
-            <button type="button" id="rr-select-visible">Select visible</button>
-            <button type="button" id="rr-clear-talkgroups">Clear talkgroup selection</button>
-          </div>
-          <p id="rr-talk-count" role="status"></p>
-          <div class="table-scroll" tabindex="0" aria-label="RadioReference talkgroups">
-            <table>
-              <thead><tr><th scope="col">Use</th><th scope="col">ID</th><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Mode</th></tr></thead>
-              <tbody id="rr-talk-rows"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <div class="actions"><button type="button" class="primary" id="rr-preview-button">Preview RadioReference import</button></div>
-      </div>
-
-      <section class="preview" id="rr-preview" hidden aria-labelledby="rr-preview-heading">
-        <h3 id="rr-preview-heading">Review import</h3>
-        <p id="rr-summary"></p>
-        <p id="rr-skipped"></p>
-        <div class="table-scroll" tabindex="0" aria-label="Entries to program">
-          <table>
-            <thead><tr><th scope="col">Type</th><th scope="col">Entry</th><th scope="col">Value to write</th></tr></thead>
-            <tbody id="rr-preview-rows"></tbody>
-          </table>
-        </div>
-        <button type="button" class="primary" id="rr-write">Write selected entries</button>
-      </section>
-    </section>
-
-    <section class="import full-width" aria-labelledby="import-title">
-      <h2 id="import-title">Add a conventional system</h2>
-      <p>Choose your channel list and review it before writing to the scanner.</p>
-      <form id="import-form">
-        <label for="system">System name</label>
-        <input id="system" name="system" type="text" maxlength="16" placeholder="e.g. Local Weather" required>
-        <small>Up to 16 characters. Use a new name for each system.</small>
-        <label for="conventional-quick-key">System quick key</label>
-        <select id="conventional-quick-key" name="quick_key"><option value="">None</option></select>
-        <div>
-          <button type="button" data-read-new-key-usage>Read quick key assignments</button>
-          <p class="feedback" role="status"></p>
-        </div>
-        <label for="channels">Open a channel CSV (optional)</label>
-        <input id="channels" name="channels" type="file" aria-describedby="csv-help">
-        <small id="csv-help">Choose a CSV from Files or paste its contents below. Scanner snapshots are JSON.</small>
-        <label for="csv-text">Channel list (CSV)</label>
-        <textarea id="csv-text" rows="5" spellcheck="false"
-                  placeholder="group,name,frequency_mhz,modulation,audio_type"></textarea>
-        <div class="actions">
-          <button class="primary" type="submit" id="preview-button">Preview channels</button>
-          <button type="button" id="csv-example">Load example CSV</button>
-          <a href="/example-channels.csv" download>Download example CSV</a>
-        </div>
-      </form>
-      <p class="feedback" id="import-status" role="status"></p>
-      <section class="preview" id="preview" hidden aria-labelledby="preview-title">
-        <h3 id="preview-title">Channel preview</h3>
-        <p id="preview-count"></p>
-        <div class="table-scroll" tabindex="0" aria-label="Channel preview table">
-          <table>
-            <thead><tr>
-              <th scope="col">Group</th><th scope="col">Channel</th>
-              <th scope="col">MHz</th><th scope="col">Mode</th><th scope="col">Audio</th>
-            </tr></thead>
-            <tbody id="preview-rows"></tbody>
-          </table>
-        </div>
-        <button class="primary" id="program" type="button">Write new system to scanner</button>
-      </section>
-    </section>
-
-    <section class="import full-width" aria-labelledby="p25-title">
-      <h2 id="p25-title">Add a P25 trunked system</h2>
-      <p>Enter each site’s control and alternate frequencies and the talkgroups you want to scan.</p>
-      <form id="p25-form">
-        <div class="actions">
-          <button type="button" id="p25-example">Load example</button>
-          <a href="/example-p25.json" download>Download example JSON</a>
-          <label class="file-label" for="p25-file">Open JSON file</label>
-          <input type="file" id="p25-file">
-        </div>
-        <label for="p25-json">P25 system JSON</label>
-        <textarea id="p25-json" rows="10" spellcheck="false" required
-                  placeholder="Load the example, then replace the names, frequencies, and talkgroup IDs."></textarea>
-        <div class="actions">
-          <button class="primary" type="submit">Preview P25 system</button>
-        </div>
-      </form>
-      <p class="feedback" id="p25-status" role="status"></p>
-      <section class="preview" id="p25-preview" hidden aria-labelledby="p25-preview-title">
-        <h3 id="p25-preview-title">P25 preview</h3>
-        <p id="p25-count"></p>
-        <p id="p25-precision" hidden>The scanner’s USB format carries four decimal places. Verify the exact tuned frequencies on the scanner after writing.</p>
-        <div class="table-scroll" tabindex="0" aria-label="Sites and talkgroups">
-          <table>
-            <thead><tr><th scope="col">Type</th><th scope="col">Site or group</th>
-              <th scope="col">Frequency or talkgroup</th><th scope="col">Value sent</th></tr></thead>
-            <tbody id="p25-rows"></tbody>
-          </table>
-        </div>
-        <button class="primary" id="p25-program" type="button">Write new P25 system</button>
-      </section>
     </section>
 
     <section class="import full-width" aria-labelledby="dmr-title">

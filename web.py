@@ -22,8 +22,8 @@ from memory import apply_operation, prepare_operation, read_band_plan, read_memo
 from alert_settings import alert_target, read_alert_settings, validate_alert_changes, write_alert_settings
 from profiles import CONFIRM, apply_quick_key_states, capture, replacement, validate_profile
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
-from trunk import program_trunk, validate_p25, validate_trunk
-from rr_import import apply_import, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
+from trunk import TRUNK_TYPES, program_trunk, validate_p25, validate_trunk
+from rr_import import apply_import, parse_channels, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
 from scanner import (CTCSS_TONES, DCS_CODES, BAUD_RATES, LIVE_KEYS, MODEL, ScannerError, connect, display_mhz,
                      find_scanner_port, name, parse_csv)
 
@@ -373,10 +373,15 @@ class Handler(BaseHTTPRequestHandler):
             return radio.run("profile-replace", profile, signature), {}
 
         if self.path == "/api/rr-parse":
-            parsers = {"sites": parse_sites, "talkgroups": parse_talkgroups}
+            parsers = {"channels": parse_channels, "sites": parse_sites, "talkgroups": parse_talkgroups}
             kind = data.get("kind")
             if not isinstance(kind, str) or kind not in parsers:
-                raise ValueError("Choose Sites or Talkgroups before opening the source.")
+                raise ValueError("Choose Channels, Sites, or Talkgroups before opening the source.")
+            if kind == "talkgroups" and "system_type" in data:
+                system_type = data["system_type"]
+                if not isinstance(system_type, str) or system_type not in TRUNK_TYPES or system_type == "EDS":
+                    raise ValueError("Choose a system type that uses talkgroups.")
+                return parse_talkgroups(data.get("text"), system_type), {}
             return parsers[kind](data.get("text")), {}
         if self.path == "/api/rr-targets":
             return radio.run("rr-targets"), {}

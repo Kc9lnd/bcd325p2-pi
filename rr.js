@@ -108,7 +108,8 @@ function rrRenderDmr() {
       for (const item of rrFrequencies(site)) {
         const row = document.createElement("tr");
         const k = `${index}/${item.mhz}`;
-        const values = rrDmrValues.get(k) ?? {lcn: "", color: "SRCH"};
+        const imported = site.frequencies.find(frequency => frequency.mhz === item.mhz);
+        const values = rrDmrValues.get(k) ?? {lcn: imported?.lcn ?? "", color: imported?.color ?? "SRCH"};
         rrDmrValues.set(k, values);
         rrCell(row, site.nameInput.value);
         rrCell(row, item.mhz);
@@ -246,13 +247,11 @@ element("rr-clear-talkgroups").addEventListener("click", () => {
 });
 
 function rrTargetChanged() {
-  element("rr-name-box").hidden = !!rrTarget.value;
   rrInvalidate();
   rrRenderDmr();
 }
 
 rrTarget.addEventListener("change", rrTargetChanged);
-element("rr-name").addEventListener("input", rrInvalidate);
 element("rr-group").addEventListener("input", rrInvalidate);
 element("rr-read-targets").addEventListener("click", () => {
   rrInvalidate();
@@ -265,7 +264,7 @@ element("rr-read-targets").addEventListener("click", () => {
       return option;
     });
     const previous = rrTarget.value;
-    rrTarget.replaceChildren(new Option("New P25 Standard system", ""), ...options);
+    rrTarget.replaceChildren(new Option("Choose a saved system", ""), ...options);
     rrTarget.value = options.some(option => option.value === previous) ? previous : "";
     rrTargetChanged();
     showStatus(rrStatus, `Loaded ${systems.length} writable P25 or MotoTRBO destinations.`);
@@ -273,8 +272,9 @@ element("rr-read-targets").addEventListener("click", () => {
 });
 
 function rrPayload() {
-  const target = rrTarget.value ? Number(rrTarget.value) : null;
-  const type = rrTarget.selectedOptions[0]?.dataset.type ?? "P25S";
+  if (!rrTarget.value) throw new Error("Read existing systems and choose a destination first.");
+  const target = Number(rrTarget.value);
+  const type = rrTarget.selectedOptions[0].dataset.type;
   const sites = [...rrSelectedSites].map(index => {
     const site = rrSites[index];
     const name = site.nameInput.value.trim();
@@ -287,7 +287,7 @@ function rrPayload() {
     });
     return {name, frequencies, options: readSiteOptions(site.options)};
   });
-  return {type, target, name: element("rr-name").value.trim(), group: element("rr-group").value.trim(), sites,
+  return {type, target, group: element("rr-group").value.trim(), sites,
     talkgroups: [...rrSelectedTalkgroups].map(({id, name}) => ({id, name}))};
 }
 

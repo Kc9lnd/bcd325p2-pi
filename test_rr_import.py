@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from rr_import import add_to_system, apply_import, parse_sites, parse_talkgroups, plan_import, validate_selection
+from rr_import import add_to_system, apply_import, parse_channels, parse_sites, parse_talkgroups, plan_import, validate_selection
 from scanner import Scanner, ScannerError
 from test_scanner import SerialScript
 
@@ -39,6 +39,40 @@ class RadioReferenceTests(unittest.TestCase):
         self.assertEqual([f["control"] for f in first["frequencies"]], [True, False, True])
         self.assertLessEqual(len(first["name"]), 16)
         self.assertNotEqual(first["name"], second["name"])
+
+    def test_conventional_paste_preserves_modes_and_codes(self):
+        source = (
+            "Frequency\tAlpha Tag\tTone\tMode\tCategory\n"
+            "154.935\tDispatch\t156.7 PL\tFMN\tFire\n"
+            "453.1125\tPaging\t032 DPL\tFM\tFire\n"
+            "155.5125\tInterop\t1C4 NAC\tP25\tLocal\n"
+            "451.00625\tDigital\tCC 7 TG 2 SL 1\tDMR\tLocal\n"
+            "453.3125\tData\t\tTelm\tLocal\n"
+        )
+        result = parse_channels(source)
+        first, second, third, fourth = result["channels"]
+        self.assertEqual((first["group"], first["modulation"], first["analog_tone"]),
+                         ("Fire", "NFM", "CTCSS 156.7"))
+        self.assertEqual(second["analog_tone"], "DCS 032")
+        self.assertEqual(third["digital_code"], "NAC 1C4")
+        self.assertEqual((fourth["frequency"], fourth["digital_code"]), ("451.0062", "CC 7"))
+        self.assertEqual(result["skipped_rows"][0]["line"], 6)
+
+    def test_site_frequency_metadata_and_system_specific_talkgroups(self):
+        result = parse_sites("Name,Frequency,LCN,Color Code\nNorth,451.025,7,13\nNorth,451.050,9,Search")
+        self.assertEqual(result["sites"][0]["frequencies"], [
+            {"mhz": "451.025", "control": False, "lcn": 7, "color": 13},
+            {"mhz": "451.050", "control": False, "lcn": 9, "color": "SRCH"},
+        ])
+        site = parse_sites("Name\tFreqs\nNorth\t01 451.025\t02 N/A\t03:451.050")["sites"][0]
+        self.assertEqual([row["lcn"] for row in site["frequencies"]], [1, 3])
+        for kind, table, expected in [
+            ("LTR", "DEC,Alpha Tag\n105101,One\n0-06-123,Two", ["1-05-101", "0-06-123"]),
+            ("EDC", "AFS,Alpha Tag\n02-021,One", [273]),
+            ("TRBO", "DEC,Alpha Tag\n123456,One", [123456]),
+        ]:
+            with self.subTest(kind=kind):
+                self.assertEqual([row["id"] for row in parse_talkgroups(table, kind)["talkgroups"]], expected)
 
     def test_talkgroup_csv_and_pasted_categories(self):
         csv = "Decimal,Hex,Alpha Tag,Mode,Description,Tag,Category\n" \
