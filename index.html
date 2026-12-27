@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.2</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.3</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -144,6 +144,24 @@
 
     <section class="import full-width" aria-labelledby="memory-title">
       <h2 id="memory-title">Manage scanner memory</h2>
+      <section aria-labelledby="memory-usage-title">
+        <h3 id="memory-usage-title">Scanner memory usage</h3>
+        <button id="mem-read-usage" type="button">Read memory usage</button>
+        <p id="mem-usage-status" class="feedback" role="status"></p>
+        <div id="mem-usage" hidden>
+          <p><strong id="mem-usage-percent"></strong></p>
+          <meter id="mem-usage-meter" aria-label="Scanner memory used" min="0" max="100"></meter>
+          <dl class="settings-grid memory-usage-totals">
+            <div><dt>Channels</dt><dd id="mem-usage-channels"></dd></div>
+            <div><dt>Systems</dt><dd id="mem-usage-systems"></dd></div>
+            <div><dt>Sites</dt><dd id="mem-usage-sites"></dd></div>
+          </dl>
+        </div>
+        <details>
+          <summary>Limits per trunked system</summary>
+          <p>Up to 500 talkgroup IDs, 20 groups, 256 sites, and 1,000 frequencies per system.</p>
+        </details>
+      </section>
       <p>Browse saved conventional and trunked systems. Compare duplicate names by memory index.</p>
       <div class="actions">
         <button id="mem-read" type="button">Read saved systems</button>
@@ -152,11 +170,87 @@
       <p id="export-status" class="feedback" role="status"></p>
       <p id="mem-status" class="feedback" role="status"></p>
 
-      <div id="mem-picker" class="settings-grid" hidden>
-        <div><label for="mem-system">Edit saved systems</label><select id="mem-system"></select></div>
+      <div id="mem-picker" class="settings-grid">
+        <div>
+          <label for="mem-system">Add or edit saved systems</label>
+          <select id="mem-system">
+            <option value="">Choose system</option>
+            <option value="new">Add a system</option>
+          </select>
+        </div>
         <div><label for="mem-section">Browse</label><select id="mem-section" disabled></select></div>
         <div><label for="mem-container">Site or group</label><select id="mem-container" disabled></select></div>
       </div>
+
+      <section class="preview" id="mem-create" aria-labelledby="mem-create-title" hidden>
+        <h3 id="mem-create-title">Add a system</h3>
+        <form id="mem-create-form">
+          <div class="settings-grid">
+            <label>System type
+              <select name="type" id="mem-create-type">
+                <option value="conventional">Conventional</option>
+                <option value="P25S">P25 Standard Trunk</option>
+                <option value="P25F">P25 One-Frequency Trunk</option>
+                <option value="MOT">Motorola Type II</option>
+                <option value="EDC">EDACS Wide/Narrow</option>
+                <option value="EDS">EDACS SCAT</option>
+                <option value="LTR">LTR</option>
+                <option value="TRBO">MotoTRBO DMR</option>
+                <option value="DMR">DMR One-Frequency Trunk</option>
+              </select>
+            </label>
+            <label>System name <input name="system_name" required maxlength="16"></label>
+          </div>
+          <fieldset class="entry-fields" id="mem-create-conventional">
+            <legend>Conventional channels</legend>
+            <label>System quick key
+              <input name="quick_key" type="number" min="0" max="99" step="1" placeholder="None">
+            </label>
+            <div id="mem-create-channels"></div>
+            <button type="button" data-add-entry="channel">Add another channel</button>
+          </fieldset>
+          <fieldset class="entry-fields" id="mem-create-trunk" hidden disabled>
+            <legend>Trunked system details</legend>
+            <div class="settings-grid">
+              <label>System number tag
+                <input name="number_tag" type="number" min="0" max="999" step="1" placeholder="None">
+              </label>
+              <label id="mem-create-id-mode">Talkgroup mode
+                <select name="id_mode"><option value="search">ID Search</option><option value="scan">ID Scan</option></select>
+              </label>
+              <label id="mem-create-priority-id" hidden>
+                <input type="checkbox" name="priority_id_scan" disabled> Enable Priority ID Scan
+              </label>
+              <label id="mem-create-nac" hidden>P25 NAC
+                <input name="p25_nac" value="Search" maxlength="6" spellcheck="false" disabled>
+                <small>Enter Search or a hex value from 000 to FFF.</small>
+              </label>
+            </div>
+            <small id="mem-create-dmr-hint" hidden>Requires the DMR upgrade on the scanner.</small>
+            <div id="mem-create-sites"></div>
+            <button type="button" data-add-entry="site">Add another site</button>
+            <fieldset class="entry-fields" id="mem-create-group">
+              <legend>Talkgroups</legend>
+              <label>Talkgroup group name <input name="talkgroup_group" value="Talkgroups" maxlength="16"></label>
+              <div id="mem-create-talkgroups"></div>
+              <button type="button" data-add-entry="talkgroup">Add talkgroup</button>
+            </fieldset>
+          </fieldset>
+          <div class="actions"><button class="primary" type="submit">Preview new system</button></div>
+        </form>
+        <p id="mem-create-status" class="feedback" role="status"></p>
+        <section class="preview" id="mem-create-preview" hidden aria-labelledby="mem-create-preview-title">
+          <h3 id="mem-create-preview-title">Review new system</h3>
+          <p id="mem-create-summary"></p>
+          <div class="table-scroll" tabindex="0" aria-label="New system entries">
+            <table>
+              <thead><tr><th scope="col">Type</th><th scope="col">Name</th><th scope="col">Details</th></tr></thead>
+              <tbody id="mem-create-preview-rows"></tbody>
+            </table>
+          </div>
+          <button type="button" class="primary" id="mem-create-write">Write new system to scanner</button>
+        </section>
+      </section>
 
       <div id="mem-system-info" hidden>
         <p id="mem-system-type"></p>
@@ -312,93 +406,6 @@
         </div>
         <p id="profile-status" class="feedback" role="status"></p>
       </section>
-      <section class="preview" aria-labelledby="memory-usage-title">
-        <h3 id="memory-usage-title">Scanner memory usage</h3>
-        <button id="mem-read-usage" type="button">Read memory usage</button>
-        <p id="mem-usage-status" class="feedback" role="status"></p>
-        <div id="mem-usage" hidden>
-          <p><strong id="mem-usage-percent"></strong></p>
-          <meter id="mem-usage-meter" aria-label="Scanner memory used" min="0" max="100"></meter>
-          <dl class="settings-grid memory-usage-totals">
-            <div><dt>Channels</dt><dd id="mem-usage-channels"></dd></div>
-            <div><dt>Systems</dt><dd id="mem-usage-systems"></dd></div>
-            <div><dt>Sites</dt><dd id="mem-usage-sites"></dd></div>
-          </dl>
-        </div>
-        <details>
-          <summary>Limits per trunked system</summary>
-          <p>Up to 500 talkgroup IDs, 20 groups, 256 sites, and 1,000 frequencies per system.</p>
-        </details>
-      </section>
-      <details class="preview" id="mem-create">
-        <summary>Add a system</summary>
-        <form id="mem-create-form">
-          <div class="settings-grid">
-            <label>System type
-              <select name="type" id="mem-create-type">
-                <option value="conventional">Conventional</option>
-                <option value="P25S">P25 Standard Trunk</option>
-                <option value="P25F">P25 One-Frequency Trunk</option>
-                <option value="MOT">Motorola Type II</option>
-                <option value="EDC">EDACS Wide/Narrow</option>
-                <option value="EDS">EDACS SCAT</option>
-                <option value="LTR">LTR</option>
-                <option value="TRBO">MotoTRBO DMR</option>
-                <option value="DMR">DMR One-Frequency Trunk</option>
-              </select>
-            </label>
-            <label>System name <input name="system_name" required maxlength="16"></label>
-          </div>
-          <fieldset class="entry-fields" id="mem-create-conventional">
-            <legend>Conventional channels</legend>
-            <label>System quick key
-              <input name="quick_key" type="number" min="0" max="99" step="1" placeholder="None">
-            </label>
-            <div id="mem-create-channels"></div>
-            <button type="button" data-add-entry="channel">Add another channel</button>
-          </fieldset>
-          <fieldset class="entry-fields" id="mem-create-trunk" hidden disabled>
-            <legend>Trunked system details</legend>
-            <div class="settings-grid">
-              <label>System number tag
-                <input name="number_tag" type="number" min="0" max="999" step="1" placeholder="None">
-              </label>
-              <label id="mem-create-id-mode">Talkgroup mode
-                <select name="id_mode"><option value="search">ID Search</option><option value="scan">ID Scan</option></select>
-              </label>
-              <label id="mem-create-priority-id" hidden>
-                <input type="checkbox" name="priority_id_scan" disabled> Enable Priority ID Scan
-              </label>
-              <label id="mem-create-nac" hidden>P25 NAC
-                <input name="p25_nac" value="Search" maxlength="6" spellcheck="false" disabled>
-                <small>Enter Search or a hex value from 000 to FFF.</small>
-              </label>
-            </div>
-            <small id="mem-create-dmr-hint" hidden>Requires the DMR upgrade on the scanner.</small>
-            <div id="mem-create-sites"></div>
-            <button type="button" data-add-entry="site">Add another site</button>
-            <fieldset class="entry-fields" id="mem-create-group">
-              <legend>Talkgroups</legend>
-              <label>Talkgroup group name <input name="talkgroup_group" value="Talkgroups" maxlength="16"></label>
-              <div id="mem-create-talkgroups"></div>
-              <button type="button" data-add-entry="talkgroup">Add talkgroup</button>
-            </fieldset>
-          </fieldset>
-          <div class="actions"><button class="primary" type="submit">Preview new system</button></div>
-        </form>
-        <p id="mem-create-status" class="feedback" role="status"></p>
-        <section class="preview" id="mem-create-preview" hidden aria-labelledby="mem-create-preview-title">
-          <h3 id="mem-create-preview-title">Review new system</h3>
-          <p id="mem-create-summary"></p>
-          <div class="table-scroll" tabindex="0" aria-label="New system entries">
-            <table>
-              <thead><tr><th scope="col">Type</th><th scope="col">Name</th><th scope="col">Details</th></tr></thead>
-              <tbody id="mem-create-preview-rows"></tbody>
-            </table>
-          </div>
-          <button type="button" class="primary" id="mem-create-write">Write new system to scanner</button>
-        </section>
-      </details>
       <template id="mem-analog-tone-options">
         <option value="">Scanner default</option>
         <option value="Off">Off</option>

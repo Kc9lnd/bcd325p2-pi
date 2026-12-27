@@ -256,7 +256,7 @@ Sites stay locked while the programmer writes and verifies frequencies and talkg
 
 ## Add a system from Manage scanner memory
 
-Open **Manage scanner memory** and expand **Add a system**.
+Open **Manage scanner memory**, then choose **Add a system** from **Add or edit saved systems**.
 
 | System type | Details to enter |
 | --- | --- |

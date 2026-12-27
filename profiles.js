@@ -115,10 +115,9 @@ profileConfirm.addEventListener("input", () => {
 function resetMemoryAfterProfile() {
   memWrap();
   memView = null;
-  memKnownSystems = [];
+  memSetSystems([]);
   quickKeyGuide = null;
   element("site-key-guide").hidden = true;
-  element("mem-picker").hidden = true;
   element("mem-usage").hidden = true;
   showStatus(memStatus, "Read saved systems to load the current scanner memory.");
   showStatus(element("mem-usage-status"), "");

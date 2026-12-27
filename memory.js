@@ -2,6 +2,7 @@
 
 const memStatus = element("mem-status");
 const memSystem = element("mem-system");
+const memCreatePanel = element("mem-create");
 const memSection = element("mem-section");
 const memContainer = element("mem-container");
 const memEditor = element("mem-editor");
@@ -65,6 +66,19 @@ function memOptions(control, prompt, choices) {
   control.value = "";
 }
 
+function memSetSystems(systems) {
+  memKnownSystems = systems;
+  memOptions(memSystem, "Choose system", [
+    new Option("Add a system", "new"),
+    ...systems.map(system => new Option(memSystemLabel(system), system.index))
+  ]);
+  memCreatePanel.hidden = true;
+  memOptions(memSection, "Choose what to browse", []);
+  memOptions(memContainer, "Choose site or group", []);
+  memSection.disabled = true;
+  memContainer.disabled = true;
+}
+
 function memClearPreview() {
   memPending = null;
   memPreview.hidden = true;
@@ -122,16 +136,11 @@ function memWrap() {
 function memReadSystems(message) {
   if (operationActive) return;
   memWrap();
-  element("mem-picker").hidden = true;
+  memView = null;
+  memSetSystems([]);
   run(memStatus, "Reading saved systems…", async () => {
     const {systems} = await (await request("memory")).json();
-    memKnownSystems = systems;
-    memOptions(memSystem, "Choose system", systems.map(system => new Option(memSystemLabel(system), system.index)));
-    memOptions(memSection, "Choose what to browse", []);
-    memOptions(memContainer, "Choose site or group", []);
-    memSection.disabled = true;
-    memContainer.disabled = true;
-    element("mem-picker").hidden = false;
+    memSetSystems(systems);
     showStatus(memStatus, message || `${systems.length} systems loaded. Choose one to browse.`);
   });
 }
@@ -164,6 +173,13 @@ memSystem.addEventListener("change", () => {
   memOptions(memContainer, "Choose site or group", []);
   memSection.disabled = true;
   memContainer.disabled = true;
+  memView = null;
+  memCreatePanel.hidden = memSystem.value !== "new";
+  if (!memCreatePanel.hidden) {
+    showStatus(memStatus, "");
+    element("mem-create-type").focus();
+    return;
+  }
   if (!memSystem.value) return;
   run(memStatus, "Reading system…", async () => {
     memView = await (await request("memory", {selection: memSelection("system")})).json();
@@ -183,9 +199,11 @@ memSystem.addEventListener("change", () => {
   });
 });
 
-element("mem-add-different-type").addEventListener("click", () => {
-  element("mem-create").open = true;
-  element("mem-create-type").focus();
+element("mem-add-different-type").addEventListener("click", event => {
+  event.preventDefault();
+  if (operationActive) return;
+  memSystem.value = "new";
+  memSystem.dispatchEvent(new Event("change"));
 });
 
 memSection.addEventListener("change", () => {
@@ -1150,10 +1168,7 @@ memApply.addEventListener("click", async () => {
       memSystem.selectedOptions[0].textContent = memSystemLabel(system);
     } else if (!selection.container) {
       const {systems} = await (await request("memory")).json();
-      memKnownSystems = systems;
-      memOptions(memSystem, "Choose system", systems.map(system => new Option(memSystemLabel(system), system.index)));
-      memOptions(memSection, "Choose what to browse", []);
-      memOptions(memContainer, "Choose site or group", []);
+      memSetSystems(systems);
       element("mem-system-actions").hidden = true;
       memSystemInfo.hidden = true;
       memBulkKeyButton.hidden = true;
