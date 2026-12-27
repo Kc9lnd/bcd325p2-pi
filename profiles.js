@@ -46,19 +46,40 @@ profileFile.addEventListener("change", () => {
   showStatus(profileStatus, "");
 });
 
+async function openProfileFile() {
+  const [file] = profileFile.files;
+  if (!file || file.size > 30 * 1024 * 1024) {
+    throw new Error("Choose a location profile under 30 MiB.");
+  }
+  try {
+    return JSON.parse(await file.text());
+  } catch {
+    throw new Error("The file is not readable JSON. Choose a file saved with Download location profile.");
+  }
+}
+
+function quickKeyProblems(result) {
+  return result.unconfirmed.map(item =>
+    `${item.key} (${item.unassigned ? "scanner reports unassigned" : item.enabled ? "wanted on" : "wanted off"})`
+  ).join(", ");
+}
+
+element("profile-quick-keys").addEventListener("click", () => {
+  clearProfilePlan();
+  run(profileStatus, "Checking the saved assignments and applying quick key states…", async () => {
+    const profile = await openProfileFile();
+    const result = await (await request("profile-quick-keys", { profile })).json();
+    renderEnabledQuickKeys(result.enabled);
+    const missing = quickKeyProblems(result);
+    showStatus(profileStatus, missing ? `Quick keys still unconfirmed · ${missing}.`
+      : `Confirmed ${result.enabled.length} quick keys on and ${result.disabled.length} off.`, Boolean(missing));
+  });
+});
+
 element("profile-preview").addEventListener("click", () => {
   clearProfilePlan();
   run(profileStatus, "Checking the profile and reading the scanner’s system list…", async () => {
-    const [file] = profileFile.files;
-    if (!file || file.size > 30 * 1024 * 1024) {
-      throw new Error("Choose a location profile under 30 MiB.");
-    }
-    let profile;
-    try {
-      profile = JSON.parse(await file.text());
-    } catch {
-      throw new Error("The file is not readable JSON. Choose a file saved with Download location profile.");
-    }
+    const profile = await openProfileFile();
     const response = await request("profile-preview", { profile });
     const plan = await response.json();
     const { systems, sites, frequencies, channels, talkgroups } = plan.counts;
@@ -107,7 +128,14 @@ profileReplace.addEventListener("click", () => {
     } finally {
       resetMemoryAfterProfile();
     }
+    const installed = `Installed and verified ${result.counts.systems} systems. Recovery profile on the host at ${result.backup}.`;
+    const trouble = result.quick_keys_error || (result.quick_keys && quickKeyProblems(result.quick_keys));
+    if (trouble) {
+      showStatus(profileStatus, `${installed} Quick keys still unconfirmed · ${trouble} Use Apply quick key states only to retry.`, true);
+      return;
+    }
     profileFile.value = "";
-    showStatus(profileStatus, `Installed ${result.counts.systems} systems. Recovery profile on the host at ${result.backup}.`);
+    if (result.quick_keys) renderEnabledQuickKeys(result.quick_keys.enabled);
+    showStatus(profileStatus, installed);
   });
 });

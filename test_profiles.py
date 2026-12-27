@@ -142,6 +142,36 @@ class ProfileTests(unittest.TestCase):
         backup, = Path(self.backups.name).glob("*.json")
         self.assertEqual(json.loads(backup.read_text())["systems"], self.original["systems"])
 
+    def test_quick_key_only_updates_matching_memory_without_deleting_systems(self):
+        profile = self.incoming
+        profile["systems"][0]["settings"][1] = "2"
+        profile["quick_keys"][0] = "0200000000"
+        current = conventional_record("New Location")
+        current[2] = "2"
+        self.radio.systems.return_value = [(40, current)]
+        self.radio.read_site_quick_key_pages.side_effect = [
+            ["0100000000", *self.pages[1:]], ["0100000000", *self.pages[1:]], profile["quick_keys"],
+        ]
+        result = profiles.apply_quick_key_states(self.radio, profile)
+        self.assertEqual(result, {"enabled": [], "disabled": [2], "unconfirmed": []})
+        self.radio.set.assert_called_once_with("QSL", *profile["quick_keys"])
+        self.radio.site_quick_key.assert_called_once_with(2, False)
+        self.radio.allocate.assert_not_called()
+
+    def test_quick_key_only_refuses_wrong_memory_and_reports_unassigned(self):
+        profile = self.incoming
+        profile["systems"][0]["settings"][1] = "99"
+        profile["quick_keys"][-1] = "0000000010"
+        with self.assertRaisesRegex(ScannerError, "assignments differ"):
+            profiles.apply_quick_key_states(self.radio, profile)
+        current = conventional_record("New Location")
+        current[2] = "99"
+        self.radio.systems.return_value = [(40, current)]
+        self.radio.read_site_quick_key_pages.return_value = ["0000000000"] * 10
+        self.assertEqual(profiles.apply_quick_key_states(self.radio, profile)["unconfirmed"],
+                         [{"key": 99, "enabled": True, "unassigned": True}])
+        self.radio.set.assert_not_called()
+
     def test_wrong_format_checksum_or_target(self):
         with self.assertRaisesRegex(ValueError, "Download location profile"):
             profiles.validate_profile({"format_version": 2})

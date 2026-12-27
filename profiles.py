@@ -507,13 +507,72 @@ def replacement(radio, firmware, profile, confirmed=None):
             written += 1
         if {index: (record[0], record[1].strip()) for index, record in radio.systems()} != expected:
             raise ScannerError("The scanner system list did not match the imported profile.")
-        pages = profile["quick_keys"]
-        if radio.read_site_quick_key_pages() != pages:
-            radio.set("QSL", *pages)
-            if radio.read_site_quick_key_pages() != pages:
-                raise ScannerError("QSL: the scanner did not confirm the system and site quick keys.")
     except (ScannerError, OSError, ValueError) as error:
         raise ScannerError(f"Replacement stopped after verifying {written} of {counts['systems']} new systems. "
                            f"Scanner memory may be incomplete. The recovery profile is on the host at {backup}. "
                            f"{error}") from error
     return {"counts": counts, "backup": backup}
+
+
+def profile_system_keys(system):
+    settings = system["settings"]
+    sites = system["containers"].get("sites", [])
+    assignments = sorted((site["settings"][0], str(assigned_key(site["settings"][1], 99)))
+                         for site in sites)
+    return system["type"], settings[0], assigned_key(settings[1], 99), tuple(assignments)
+
+
+def scanner_system_keys(radio, index, record):
+    kind, label, key = record[:3]
+    assignments = []
+    if "sites" in PROFILE_CONTAINERS[kind]:
+        for _, site in radio.chain("SIF", *record[13:15], 11, 15):
+            if site[12] != str(index):
+                raise ScannerError("A site does not belong to its listed system.")
+            assignments.append((site[1].strip(), str(assigned_key(site[2].strip(), 99))))
+    return kind, label.strip(), assigned_key(key.strip(), 99), tuple(sorted(assignments))
+
+
+def key_states(pages):
+    return {key: page[(key - 1) % 10] for number, page in enumerate(pages)
+            for key in range(number * 10, number * 10 + 10)}
+
+
+def apply_quick_key_states(radio, profile):
+    """Apply enabled flags to matching saved assignments without recreating systems."""
+    if profile["model"] != radio.model:
+        raise ValueError(f"This file is for {profile['model']}. The connected scanner is {radio.model}.")
+    roster = radio.systems()
+    check_roster(roster)
+    expected = Counter(profile_system_keys(system) for system in profile["systems"])
+    current = Counter(scanner_system_keys(radio, index, record) for index, record in roster)
+    if current != expected:
+        raise ScannerError("The saved systems, sites, or quick key assignments differ from this profile. "
+                           "Quick key states were not changed.")
+    desired = {key: value for key, value in key_states(profile["quick_keys"]).items() if value != "0"}
+    pages = radio.read_site_quick_key_pages()
+    before = key_states(pages)
+    changes = {key: state for key, state in desired.items() if before[key] not in ("0", state)}
+    if changes:
+        edited = [list(page) for page in pages]
+        for key, state in changes.items():
+            edited[key // 10][(key - 1) % 10] = state
+        radio.set("QSL", *("".join(page) for page in edited))
+        current = key_states(radio.read_site_quick_key_pages())
+        for key, state in changes.items():
+            if current[key] not in ("0", state):
+                # Use the same one-key path as the live scanner control.
+                try:
+                    radio.site_quick_key(key, state == "1")
+                except ScannerError:
+                    if not radio.synchronized:
+                        raise
+        current = key_states(radio.read_site_quick_key_pages())
+    else:
+        current = before
+    return {
+        "enabled": [key for key, state in desired.items() if state == current[key] == "1"],
+        "disabled": [key for key, state in desired.items() if state == current[key] == "2"],
+        "unconfirmed": [{"key": key, "enabled": state == "1", "unassigned": current[key] == "0"}
+                        for key, state in desired.items() if current[key] != state],
+    }

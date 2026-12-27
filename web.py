@@ -20,7 +20,7 @@ import threading
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
 from memory import apply_operation, prepare_operation, read_band_plan, read_memory, read_memory_usage, read_quick_key_usage, selector, validate_operation
 from alert_settings import alert_target, read_alert_settings, validate_alert_changes, write_alert_settings
-from profiles import CONFIRM, capture, replacement, validate_profile
+from profiles import CONFIRM, apply_quick_key_states, capture, replacement, validate_profile
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
 from trunk import program_trunk, validate_p25, validate_trunk
 from rr_import import apply_import, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
@@ -42,7 +42,7 @@ ASSETS = {
     "/rr.js": ("rr.js", "text/javascript; charset=utf-8"),
 }
 USERNAME = "scanner"
-PROFILE_UPLOADS = {"/api/profile-preview", "/api/profile-replace"}
+PROFILE_UPLOADS = {"/api/profile-preview", "/api/profile-replace", "/api/profile-quick-keys"}
 API_PATHS = PROFILE_UPLOADS | {"/api/profile-export", "/api/live-volume", "/api/site-quick-key", "/api/enabled-quick-keys", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
              "/api/p25-preview", "/api/p25-program", "/api/trunk-preview", "/api/trunk-program", "/api/settings", "/api/settings-save",
              "/api/alert-settings", "/api/alert-settings-save",
@@ -91,6 +91,18 @@ class Radio:
                         raise ScannerError("The replacement was written, but the scanner did not confirm leaving "
                                            f"programming mode. Recovery profile: {result['backup']}. {error}") from error
                     raise
+                if action == "profile-replace":
+                    # Commit the new assignments before setting their enabled states.
+                    scan_resumed = scanner.scan_resumed
+                    try:
+                        with scanner.programming(resume_scan=True):
+                            result["quick_keys"] = apply_quick_key_states(scanner, system)
+                    except (ScannerError, OSError, ValueError) as error:
+                        result["quick_keys_error"] = str(error)
+                        if scanner.scan_resumed is None and not scanner.synchronized:
+                            scanner.scan_resumed = False
+                        elif scanner.scan_resumed is None:
+                            scanner.scan_resumed = scan_resumed
                 return {**result, "_scan_resumed": scanner.scan_resumed}
         except OSError as error:
             if error.errno in (errno.EAGAIN, errno.EBUSY):
@@ -108,6 +120,8 @@ class Radio:
             return scanner.snapshot(firmware)
         if action == "profile-export":
             return capture(scanner, firmware)
+        if action == "profile-quick-keys":
+            return apply_quick_key_states(scanner, system)
         if action in ("profile-preview", "profile-replace"):
             return replacement(scanner, firmware, system, groups)
         if action == "rr-targets":
@@ -326,6 +340,8 @@ class Handler(BaseHTTPRequestHandler):
             validate_profile(profile)
             if self.path == "/api/profile-preview":
                 return radio.run("profile-preview", profile), {}
+            if self.path == "/api/profile-quick-keys":
+                return radio.run("profile-quick-keys", profile), {}
             signature = data.get("signature")
             if data.get("confirm") != CONFIRM or not isinstance(signature, str) or len(signature) != 64:
                 raise ValueError("Preview the location profile and confirm the replacement first.")
