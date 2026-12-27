@@ -4,6 +4,8 @@ An MIT-licensed browser and command-line programmer for the Uniden BCD325P2 and 
 
 The browser can add conventional and P25 Standard systems, browse and edit saved scanner memory, update MotoTRBO DMR site frequencies, export a snapshot, and read or change selected scanner settings. The snapshot covers conventional channels and P25 Standard sites and talkgroups, and MotoTRBO DMR sites and frequencies, with summary metadata for other system types.
 
+Already installed? See [how to update the programmer](#update-an-existing-checkout).
+
 ## Scanner models
 
 - **BCD325P2** has been tested on physical hardware.
@@ -20,11 +22,11 @@ The table records web app and USB scanner tests independently.
 | Platform | Web app | USB scanner connection |
 | --- | --- | --- |
 | Raspberry Pi OS (Raspbian) | Tested | Tested with a physical BCD325P2 |
-| Ubuntu | Tested | Pending |
+| Ubuntu | Tested | Tested with a physical BCD325P2 |
 | Debian | Tested | Pending |
 | Windows 11 (VM) | Tested | Pending |
 
-This list will be updated as more platforms and USB connections are tested.
+**Ubuntu hardware test.** The web app successfully read and exported a BCD325P2 over USB. It saved scanner settings, SAME weather alert settings, and Fire Tone-Out settings. Readback confirmed the restored MotoTRBO DMR site programming, and DMR reception was confirmed on air.
 
 ## Install on Linux
 
@@ -350,11 +352,28 @@ The app verifies changed values by reading them back after each save. The scanne
 
 ## Update an existing checkout
 
-```sh
-git pull --ff-only
-```
+Use **Check for updates** near the app version to see whether GitHub has a newer release.
 
-Stop and relaunch the web app to load new code. Keep your own channel CSVs and exported snapshots local.
+### Git checkout
+
+1. Stop the running programmer with **Ctrl+C** in its terminal.
+2. Open a terminal in your existing `bcd325p2-pi` directory and run:
+
+   ```sh
+   git pull --ff-only
+   ```
+
+3. Restart the programmer with your usual command and refresh the browser. For a local desktop session on Ubuntu or Raspberry Pi OS, one option is:
+
+   ```sh
+   python3 web.py --no-login --open-browser
+   ```
+
+4. Confirm the new app version next to the scanner model. If Git reports conflicting local changes, review and save those changes before retrying the pull.
+
+### ZIP installation
+
+Download the source ZIP from the [latest GitHub release](https://github.com/Kc9lnd/bcd325p2-pi/releases/latest) and extract it into a new directory. Stop the old programmer, then start it from the new directory using your usual command. Copy any saved CSVs or location profiles you kept in the old directory before removing it.
 
 ## Development and verification
 
@@ -362,6 +381,6 @@ Stop and relaunch the web app to load new code. Keep your own channel CSVs and e
 python3 -m unittest -v
 ```
 
-Tests simulate the scanner's serial replies and exercise the web application's HTTP routes. P25 writes and scanner settings still need a USB test on a physical BCD325P2. Start with a read-only snapshot export, then test a new P25 system with one known site and talkgroup.
+Tests simulate the scanner's serial replies and exercise the web application's HTTP routes. See [Compatibility](#compatibility) for hardware test results.
 
 Protocol reference: [Uniden BCD325P2 Remote Protocol v1.02](https://info.uniden.com/twiki/pub/UnidenMan4/BCD325P2FirmwareUpdate/BCD325P2_Remote_Protocol_ver_1_02.pdf). Hardware setup: [BCD325P2 owner's manual](https://www.uniden.info/download/ompdf/BCD325P2om.pdf).
