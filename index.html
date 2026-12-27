@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.13.1</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.13.2</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
     </header>
@@ -228,6 +228,12 @@
           <button type="button" class="primary" id="mem-create-write">Write new system to scanner</button>
         </section>
       </details>
+      <template id="mem-analog-tone-options">
+        <option value="">Scanner default</option>
+        <option value="Off">Off</option>
+        <option value="Search">Search</option>
+        <!-- analog-tone-options -->
+      </template>
       <template id="mem-create-channel-template">
         <fieldset class="entry-fields preview">
           <legend>Channel</legend>
@@ -246,7 +252,7 @@
             <summary>Channel options</summary>
             <div class="settings-grid">
               <label data-channel-option="analog" hidden>CTCSS/DCS
-                <input name="analog_tone" placeholder="Off, Search, CTCSS 100.0, DCS 023" disabled>
+                <select name="analog_tone" disabled></select>
               </label>
               <label data-channel-option="analog" hidden>
                 <input type="checkbox" name="tone_lockout" disabled> Lock out this tone or code

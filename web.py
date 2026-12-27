@@ -5,6 +5,7 @@ import base64
 import csv
 import errno
 from datetime import datetime, timezone
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import ipaddress
@@ -22,7 +23,7 @@ from alert_settings import alert_target, read_alert_settings, validate_alert_cha
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
 from trunk import program_trunk, validate_p25, validate_trunk
 from rr_import import apply_import, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
-from scanner import (BAUD_RATES, LIVE_KEYS, MODEL, ScannerError, connect, display_mhz,
+from scanner import (CTCSS_TONES, DCS_CODES, BAUD_RATES, LIVE_KEYS, MODEL, ScannerError, connect, display_mhz,
                      find_scanner_port, name, parse_csv)
 
 TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
@@ -210,7 +211,15 @@ class Handler(BaseHTTPRequestHandler):
                          "application/json; charset=utf-8")
         elif self.path in ASSETS:
             filename, content_type = ASSETS[self.path]
-            self.respond(200, (PROJECT_ROOT / filename).read_bytes(), content_type)
+            body = (PROJECT_ROOT / filename).read_bytes()
+            if self.path == "/":
+                groups = []
+                for label, values, unit in (("CTCSS", CTCSS_TONES, " Hz"), ("DCS", sorted(DCS_CODES), "")):
+                    options = "".join(f'<option value="{escape(label + " " + value)}">{escape(value + unit)}</option>'
+                                      for value in values)
+                    groups.append(f'<optgroup label="{label}">{options}</optgroup>')
+                body = body.replace(b"<!-- analog-tone-options -->", "".join(groups).encode("ascii"), 1)
+            self.respond(200, body, content_type)
         else:
             self.respond_json(404, {"error": "Page not found."})
 

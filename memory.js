@@ -542,9 +542,26 @@ memContainer.addEventListener("change", () => {
 function memSyncChannelAudio(container) {
   const audio = container.querySelector('[name="audio"]');
   for (const wrap of container.querySelectorAll("[data-channel-option]")) {
-    const input = wrap.querySelector("input");
-    wrap.hidden = input.disabled = wrap.dataset.channelOption !== audio.value;
+    const control = wrap.querySelector("input, select");
+    wrap.hidden = control.disabled = wrap.dataset.channelOption !== audio.value;
   }
+  const tone = container.querySelector('[name="analog_tone"]');
+  const lockout = container.querySelector('[name="tone_lockout"]');
+  if (tone && lockout && audio.value === "analog") {
+    lockout.disabled = !memUsesSpecificTone(tone.value);
+    if (lockout.disabled) lockout.checked = false;
+  }
+}
+
+function memUsesSpecificTone(value) {
+  return value.startsWith("CTCSS ") || value.startsWith("DCS ");
+}
+
+function memFillToneOptions(field, value = "", editing = false) {
+  field.replaceChildren(element("mem-analog-tone-options").content.cloneNode(true));
+  if (editing) field.options[0].textContent = "Keep current setting";
+  field.value = value;
+  if (field.selectedIndex < 0) field.selectedIndex = 0;
 }
 
 const memAlertColors = ["OFF", "RED", "BLUE", "MAGENTA", "GREEN", "CYAN", "YELLOW", "WHITE"];
@@ -577,10 +594,12 @@ function memControl(key, value) {
   if (key === "alert_color") modes.alert_color = ["", ...new Set([...memAlertColorChoices(), ...(value ? [value] : [])])];
   if (key === "alert_pattern") modes.alert_pattern = ["", "0", "1", "2"];
   const choices = modes[key];
-  const field = document.createElement(choices ? "select" : "input");
+  const field = document.createElement(choices || key === "analog_tone" ? "select" : "input");
   field.id = label.htmlFor;
   field.name = key;
-  if (choices) {
+  if (key === "analog_tone") {
+    memFillToneOptions(field, value, memDraft?.selection.row != null);
+  } else if (choices) {
     const alertLabels = {alert_tone: {"0": "Off"}, alert_level: {"0": "Auto"},
       alert_pattern: {"0": "On", "1": "Slow blink", "2": "Fast blink"}};
     for (const choice of choices) field.append(new Option(
@@ -597,7 +616,7 @@ function memControl(key, value) {
     if ((key.endsWith("_mhz") || ["mhz", "latitude", "longitude", "spacing_khz"].includes(key))) field.inputMode = "decimal";
     if (key === "name") field.maxLength = 16;
     if (key === "p25_nac") field.maxLength = 6;
-    const placeholders = {analog_tone: "Off, Search, CTCSS 100.0, DCS 023", digital_code: "Search, NAC 293, CC 7", number_tag: "None"};
+    const placeholders = {digital_code: "Search, NAC 293, CC 7", number_tag: "None"};
     if (placeholders[key]) field.placeholder = placeholders[key];
     if (key === "number_tag") {
       field.inputMode = "numeric";
@@ -617,7 +636,9 @@ function memOpenEditor(operation, title, values) {
   element("mem-editor-title").textContent = title;
   memFields.replaceChildren(...Object.entries(values).map(([key, value]) => memControl(key, value)));
   if (memFields.querySelector("[data-channel-option]")) {
-    memFields.querySelector('[name="audio"]').addEventListener("change", () => memSyncChannelAudio(memFields));
+    for (const field of memFields.querySelectorAll('[name="audio"], [name="analog_tone"]')) {
+      field.addEventListener("change", () => memSyncChannelAudio(memFields));
+    }
     memSyncChannelAudio(memFields);
   }
   element("mem-key-via-menu").hidden = operation.action !== "save-details"
@@ -772,6 +793,7 @@ memEditor.addEventListener("submit", event => {
         ? field.valueAsNumber : field.value.trim();
     if (memInitialDetails?.[field.name] !== value) values[field.name] = value;
   }
+  if (values.analog_tone === "Off" || values.analog_tone === "Search") values.tone_lockout = false;
   if (memDraft.action === "save-band-plan") {
     const {action, selection, slot} = memDraft;
     memRequestPreview({action, selection, values: {slot, row: values}});
@@ -995,7 +1017,10 @@ function memAddCreateEntry(kind) {
     });
   }
   if (kind === "channel") {
-    row.elements.namedItem("audio").addEventListener("change", () => memSyncChannelAudio(row));
+    memFillToneOptions(row.elements.namedItem("analog_tone"));
+    for (const field of row.querySelectorAll('[name="audio"], [name="analog_tone"]')) {
+      field.addEventListener("change", () => memSyncChannelAudio(row));
+    }
     memSyncChannelAudio(row);
   }
   if (kind === "site") {
