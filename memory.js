@@ -33,6 +33,8 @@ const memCopyButton = element("mem-copy-selected");
 const memCopy = element("mem-copy");
 const memCopySystem = element("mem-copy-system");
 const memCopyGroup = element("mem-copy-group");
+const memCopyNewGroup = element("mem-copy-new-group");
+const memSystemInfo = element("mem-system-info");
 let memPending = null;
 let memDraft = null;
 let memInitialDetails = null;
@@ -96,6 +98,7 @@ function memWrap() {
   element("mem-table-wrap").hidden = true;
   element("mem-system-actions").hidden = true;
   element("mem-container-actions").hidden = true;
+  memSystemInfo.hidden = true;
   memCloseEditor();
 }
 
@@ -149,12 +152,21 @@ memSystem.addEventListener("change", () => {
     memView = await (await request("memory", {selection: memSelection("system")})).json();
     memOptions(memSection, "Choose what to browse",
       memView.sections.map(section => new Option(memSectionNames[section], section)));
-    memSection.disabled = false;
+    memSection.disabled = !memView.sections.length;
+    const {type_name, type} = memView.system;
+    element("mem-system-type").textContent = `Saved system type · ${type_name} (${type})`;
+    memSystemInfo.hidden = false;
+    element("mem-edacs-type-help").hidden = type !== "EDC";
     element("mem-system-actions").hidden = memView.system.protected;
     element("mem-system-settings").hidden = !Object.keys(memView.system.details).length;
     showStatus(memStatus, memView.system.protected ? "This system is read-only." :
       `Loaded ${memView.system.name}${memDetailsLabel(memView.system.details)}. Choose sites or groups to browse.`);
   });
+});
+
+element("mem-add-different-type").addEventListener("click", () => {
+  element("mem-create").open = true;
+  element("mem-create-type").focus();
 });
 
 memSection.addEventListener("change", () => {
@@ -406,6 +418,11 @@ memDeleteSelected.addEventListener("click", () => {
   memRequestPreview({action: "delete-frequencies", selection, values: {rows}});
 });
 
+function memSyncCopyGroup() {
+  const create = memCopyGroup.value === "new";
+  memCopyNewGroup.disabled = element("mem-copy-new-group-field").hidden = !create;
+}
+
 memCopyButton.addEventListener("click", () => {
   if (operationActive) return;
   memCloseEditor();
@@ -413,6 +430,8 @@ memCopyButton.addEventListener("click", () => {
   const choices = memKnownSystems.filter(system => system.type === type && !system.protected);
   memOptions(memCopySystem, "Choose destination system", choices.map(system => new Option(memSystemLabel(system), system.index)));
   memOptions(memCopyGroup, "Choose destination group", []);
+  memCopyNewGroup.value = "";
+  memSyncCopyGroup();
   memCopy.hidden = false;
   memCopySystem.focus();
 });
@@ -421,6 +440,7 @@ memCopySystem.addEventListener("change", () => {
   if (operationActive) return;
   memClearPreview();
   memOptions(memCopyGroup, "Choose destination group", []);
+  memSyncCopyGroup();
   const system = Number(memCopySystem.value);
   if (!system) return;
   const source = memSelection();
@@ -428,12 +448,20 @@ memCopySystem.addEventListener("change", () => {
     const {containers} = await (await request("memory", {selection: {system, section: source.section}})).json();
     if (system !== Number(memCopySystem.value)) return;
     const choices = containers.filter(group => system !== source.system || group.index !== source.container);
-    memOptions(memCopyGroup, choices.length ? "Choose destination group" : "No other groups",
-      choices.map(group => new Option(memContainerLabel(group), group.index)));
-    showStatus(memStatus, choices.length ? "" : "Choose another system with a saved group.");
+    const groups = choices.map(group => new Option(memContainerLabel(group), group.index));
+    const canCreate = source.section === "talkgroups" && containers.length < 20;
+    if (canCreate) groups.push(new Option("Create a new group", "new"));
+    memOptions(memCopyGroup, groups.length ? "Choose destination group" : "No other groups", groups);
+    if (canCreate && !choices.length) memCopyGroup.value = "new";
+    memSyncCopyGroup();
+    showStatus(memStatus, groups.length ? "" : "Choose another system with a saved group.");
   });
 });
-memCopyGroup.addEventListener("change", memClearPreview);
+memCopyGroup.addEventListener("change", () => {
+  memClearPreview();
+  memSyncCopyGroup();
+});
+memCopyNewGroup.addEventListener("input", memClearPreview);
 element("mem-copy-cancel").addEventListener("click", memCloseEditor);
 
 memCopy.addEventListener("submit", event => {
@@ -444,8 +472,11 @@ memCopy.addEventListener("submit", event => {
     showStatus(memStatus, "Select at least one entry to copy.", true);
     return;
   }
+  const destination = memCopyGroup.value === "new"
+    ? {new_group: memCopyNewGroup.value.trim()}
+    : {group: Number(memCopyGroup.value)};
   memRequestPreview({action: "copy-rows", selection: memSelection(),
-    values: {rows, system: Number(memCopySystem.value), group: Number(memCopyGroup.value)}});
+    values: {rows, system: Number(memCopySystem.value), ...destination}});
 });
 
 function memAddRowLabel(kind) {
@@ -782,8 +813,10 @@ function memRequestPreview(operation) {
     } else if (plan.action === "copy-rows") {
       const count = plan.rows.filter(row => !row.duplicate).length;
       const skipped = plan.rows.length - count;
-      element("mem-summary").textContent =
-        `Copy ${count} ${plan.unit} to ${plan.system} · ${plan.title} (group index ${plan.group}). ${skipped} skipped as duplicates.`;
+      const destination = plan.group === null
+        ? `Create “${plan.title}” in ${plan.system} and copy ${count} ${plan.unit} into it.`
+        : `Copy ${count} ${plan.unit} to ${plan.system} · ${plan.title} (group index ${plan.group}).`;
+      element("mem-summary").textContent = destination + (skipped ? ` ${skipped} skipped as duplicates.` : "");
       for (const row of plan.rows) {
         appendRow(rows, [`${row.name} · index ${row.index}`,
           plan.unit === "channels" ? `${row.detail} MHz` : `ID ${row.detail}`, row.duplicate ? "Skip duplicate" : "Copy"]);
@@ -809,7 +842,8 @@ function memRequestPreview(operation) {
     }
     element("mem-changes").replaceChildren(rows);
     element("mem-changes-wrap").hidden = deletion;
-    memApply.textContent = deletion ? "Delete from scanner" : plan.action === "copy-rows" ? "Copy to group" : "Save to scanner";
+    memApply.textContent = deletion ? "Delete from scanner" : plan.action === "copy-rows"
+      ? (plan.group === null ? "Create group and copy" : "Copy to group") : "Save to scanner";
     memApply.hidden = plan.action === "copy-rows" && plan.rows.every(row => row.duplicate);
     memApply.className = deletion ? "danger" : "primary";
     memPending = {operation, plan};
@@ -891,6 +925,7 @@ memApply.addEventListener("click", async () => {
       memOptions(memSection, "Choose what to browse", []);
       memOptions(memContainer, "Choose site or group", []);
       element("mem-system-actions").hidden = true;
+      memSystemInfo.hidden = true;
       memBulkKeyButton.hidden = true;
       element("mem-container-actions").hidden = true;
       element("mem-table-wrap").hidden = true;

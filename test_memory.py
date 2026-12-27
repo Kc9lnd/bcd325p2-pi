@@ -104,6 +104,60 @@ class MemoryTests(unittest.TestCase):
         plan = prepare_operation(radio, operation)
         self.assertEqual(apply_operation(radio, operation, plan)["copied"], 1)
 
+    def test_copy_talkgroups_creates_and_verifies_named_group_after_preview(self):
+        source = system_record("P25S", "Source")
+        destination = system_record("P25S", "Destination")
+        source_group = ["T", "Local", ".", "0", "0", "0", "1", "3", "3"]
+        talkgroup = ["Fire", "1001", "0", "0", "0", "0", "0", "0", "1", "2"]
+        saved = talkgroup.copy()
+        saved[8:10] = ["10", "11"]
+        radio = self.use_radio([
+            ("AGT,10", "AGT,11"),
+            ("GIN,11,Fire Dispatch,.,0,,,,", "GIN,OK"),
+            ("GIN,11", "GIN,T,Fire Dispatch,.,0,0,0,10,0,0"),
+            ("ACT,11", "ACT,13"),
+            ("TIN,13,Fire,1001,0,0,0,0,,,,,,", "TIN,OK"),
+            ("TIN,13", "TIN," + ",".join(saved)),
+        ])
+        radio.systems = Mock(return_value=[(1, source), (10, destination)])
+        groups = {"2": [(2, source_group)], "3": [(3, talkgroup)], "0": []}
+        radio.chain = Mock(side_effect=lambda command, start, *_: groups[start])
+        ask = radio.ask
+
+        def read(command, *args, **kwargs):
+            if command != "TRN":
+                return ask(command, *args, **kwargs)
+            reply = [""] * 29
+            reply[20:22] = ["2", "2"] if args == (1,) else ["0", "0"]
+            reply[24] = "0"
+            return reply
+
+        radio.ask = read
+        operation = validate_operation({"action": "copy-rows",
+            "selection": {"system": 1, "section": "talkgroups", "container": 2},
+            "values": {"rows": [3], "system": 10, "new_group": " Fire Dispatch "}})
+        plan = prepare_operation(radio, operation)
+        self.assertIsNone(plan["group"])
+        self.assertEqual(plan["title"], "Fire Dispatch")
+        self.assertEqual(len(radio.port.exchanges), 6)
+        groups["0"] = [(22, ["T", "fire dispatch", ".", "0", "0", "0", "10", "0", "0"])]
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            apply_operation(radio, operation, plan)
+        self.assertEqual(len(radio.port.exchanges), 6)
+        groups["0"] = []
+        self.assertEqual(apply_operation(radio, operation, plan),
+                         {"action": "copy-rows", "title": "Fire Dispatch", "copied": 1})
+
+    def test_unrecognized_saved_system_type_is_visible_for_viewing(self):
+        radio = self.use_radio([])
+        radio.systems = Mock(return_value=[(10, system_record("OTHER", "New type"))])
+        listing = read_memory(radio)["systems"]
+        self.assertEqual((listing[0]["type"], listing[0]["name"]), ("OTHER", "New type"))
+        result = read_memory(radio, {"system": 10})
+        self.assertTrue(result["system"]["protected"])
+        self.assertEqual(result["system"]["details"], {})
+        self.assertEqual(result["sections"], [])
+
     def test_memory_usage_uses_the_radio_percentage_and_counts(self):
         radio = self.use_radio([("MEM", "MEM,44,14,43,2312,0")])
         self.assertEqual(read_memory_usage(radio),

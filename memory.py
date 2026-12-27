@@ -70,13 +70,14 @@ def get_systems(radio):
 
 
 def system_summary(key, record):
-    return {"index": key, "type": record[0], "type_name": SYSTEMS[record[0]], "name": record[1],
-            "quick_key": record[2], "protected": len(record) < 27 or record[26].strip() != "0"}
+    return {"index": key, "type": record[0], "type_name": SYSTEMS.get(record[0], "Unrecognized type"), "name": record[1],
+            "quick_key": record[2],
+            "protected": record[0] not in SYSTEMS or len(record) < 27 or record[26].strip() != "0"}
 
 
-def get_system(radio, key):
-    for index, data in get_systems(radio):
-        if index == key:
+def get_system(radio, key, *, include_unsupported=False):
+    for index, data in radio.systems():
+        if index == key and (include_unsupported or data[0] in SYSTEMS):
             return data
     raise ScannerError("That system is no longer available. Read systems again.")
 
@@ -366,10 +367,15 @@ def read_quick_key_usage(radio):
 
 def read_memory(radio, selected=None):
     if selected is None:
-        return {"systems": [system_summary(key, data) for key, data in get_systems(radio)]}
+        return {"systems": [system_summary(key, data) for key, data in radio.systems()]}
     system = selected["system"]
-    data = get_system(radio, system)
-    result = {"system": system_summary(system, data), "sections": list(CONTAINERS[data[0]])}
+    data = get_system(radio, system, include_unsupported=True)
+    result = {"system": system_summary(system, data), "sections": list(CONTAINERS.get(data[0], {}))}
+    if not result["sections"]:
+        if "section" in selected:
+            raise ValueError("This system type is available for viewing only")
+        result["system"]["details"] = {}
+        return result
     if "section" not in selected:
         command, _, detail_record = details_target(radio, selected, data)
         details = read_details(command, detail_record)
@@ -460,12 +466,18 @@ def validate_operation(data):
         if selected.get("section") not in ("channels", "talkgroups") or "container" not in selected or "row" in selected:
             raise ValueError("Choose a channel or talkgroup group to copy from")
         values = data.get("values")
-        fields(values, "Copy entries", ("rows", "system", "group"), ())
+        fields(values, "Copy entries", ("rows", "system"), ("group", "new_group"))
+        if ("group" in values) == ("new_group" in values):
+            raise ValueError("Select an existing group or enter a new group name")
+        if "new_group" in values and selected["section"] != "talkgroups":
+            raise ValueError("Choose an existing conventional channel group")
         rows = [memory_index(key) for key in entries(values["rows"], "Entries to copy", 1000)]
         if len(rows) != len(set(rows)):
             raise ValueError("Select each entry only once")
-        result["values"] = {"rows": rows, "system": memory_index(values["system"]),
-                            "group": memory_index(values["group"])}
+        target = {"group": memory_index(values["group"])} if "group" in values else {
+            "new_group": checked_name(values["new_group"]),
+        }
+        result["values"] = {"rows": rows, "system": memory_index(values["system"]), **target}
     elif result["action"] == "save-site-keys":
         selected = result["selection"]
         if selected.get("section") != "sites" or "container" in selected:
@@ -672,7 +684,7 @@ def copy_selection(radio, operation, source):
         raise ValueError("Choose a destination with the same system type")
     if system_summary(options["system"], destination)["protected"]:
         raise ScannerError("The destination system is protected or did not report its protection status")
-    if (selected["system"], selected["container"]) == (options["system"], options["group"]):
+    if (selected["system"], selected["container"]) == (options["system"], options.get("group")):
         raise ValueError("Choose a different destination group")
     if section == "talkgroups" and source[0] in ("P25S", "P25F", "MOT", "EDC"):
         format_index = 3 if source[0] == "EDC" else TRN_ID_FORMAT
@@ -682,10 +694,20 @@ def copy_selection(radio, operation, source):
             raise ValueError("Choose a destination that uses the same talkgroup ID format")
     source_group, source_data, kind = get_item(
         containers(radio, selected["system"], source, section), selected["container"], "source group")
-    dest_group, dest_data, _ = get_item(
-        containers(radio, options["system"], destination, section), options["group"], "destination group")
+    target_groups = containers(radio, options["system"], destination, section)
+    if "new_group" in options:
+        title = options["new_group"]
+        groups = list(target_groups)
+        if any(record[1].strip().casefold() == title.casefold() for _, record, _ in groups):
+            raise ValueError("A group with that name already exists. Select it or enter a different name.")
+        if len(groups) >= 20:
+            raise ValueError("The destination has 20 talkgroup groups. Select an existing group.")
+        dest_group, dest_data, target_rows = None, groups, []
+    else:
+        dest_group, dest_data, _ = get_item(target_groups, options["group"], "destination group")
+        title = dest_data[1]
+        target_rows = list(get_rows(radio, options["system"], dest_group, dest_data, kind))
     source_rows = dict(get_rows(radio, selected["system"], source_group, source_data, kind))
-    target_rows = list(get_rows(radio, options["system"], dest_group, dest_data, kind))
     command = ROWS[kind][0]
     occupied = {copy_identity(command, row) for _, row in target_rows}
     rows, work, signed_rows = [], [], []
@@ -702,10 +724,16 @@ def copy_selection(radio, operation, source):
         if not duplicate:
             work.append(row)
             occupied.add(identity)
-    plan = {"action": "copy-rows", "title": dest_data[1], "system": destination[1],
+    total = None
+    if dest_group is None:
+        total = sum(1 for key, data, kind_at_target in dest_data
+                    for _ in get_rows(radio, options["system"], key, data, kind_at_target))
+        if total + len(work) > 500:
+            raise ValueError("The copy would exceed 500 talkgroups in the destination system. Select fewer talkgroups.")
+    plan = {"action": "copy-rows", "title": title, "system": destination[1],
             "group": dest_group, "unit": "channels" if command == "CIN" else "talkgroups", "rows": rows,
             "signature": content_signature([selected, source[:2], source_data, signed_rows,
-                                            options, destination[:2], dest_data, target_rows])}
+                                            options, destination[:2], dest_data, target_rows, total])}
     return plan, work, kind
 
 
@@ -917,7 +945,19 @@ def apply_operation(radio, operation, expected):
         plan, work, kind = copy_selection(radio, operation, source)
         if plan != expected:
             raise ScannerError("The scanner data changed after preview. Review a new preview before writing.")
-        apply_copy(radio, work, kind, plan["group"])
+        group = plan["group"]
+        if group is None:
+            system = operation["values"]["system"]
+            group = radio.allocate("AGT", system)
+            try:
+                radio.set("GIN", group, plan["title"], ".", 0, "", "", "", "")
+                saved = radio.ask("GIN", group, minimum=7)
+                if saved[0] != "T" or saved[1].strip() != plan["title"] or saved[6] != str(system):
+                    raise ScannerError("GIN: new talkgroup name, type, or parent did not match readback")
+            except (ScannerError, OSError) as error:
+                raise ScannerError(f"Group index {group} may have been created. Reload the destination "
+                                   f"before retrying. ({error})") from error
+        apply_copy(radio, work, kind, group)
         return {"action": "copy-rows", "title": plan["title"], "copied": len(work)}
     plan = prepare_operation(radio, operation)
     if plan != expected:

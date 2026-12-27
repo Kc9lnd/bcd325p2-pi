@@ -14,7 +14,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.13.0</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.13.1</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
     </header>
@@ -326,6 +326,12 @@
         <div><label for="mem-container">Site or group</label><select id="mem-container" disabled></select></div>
       </div>
 
+      <div id="mem-system-info" hidden>
+        <p id="mem-system-type"></p>
+        <small>System type is set when the system is created.</small>
+        <small id="mem-edacs-type-help" hidden>To change Wide or Narrow, edit the EDACS site settings.</small>
+        <a id="mem-add-different-type" href="#mem-create">Add a system with a different type</a>
+      </div>
       <div class="actions" id="mem-system-actions" hidden>
         <button type="button" id="mem-system-settings">Edit system settings</button>
         <button type="button" id="mem-system-rename">Rename system</button>
@@ -373,6 +379,9 @@
         <div class="settings-grid">
           <label>Destination system <select id="mem-copy-system" required></select></label>
           <label>Destination group <select id="mem-copy-group" required></select></label>
+          <label id="mem-copy-new-group-field" hidden>New talkgroup group name
+            <input id="mem-copy-new-group" maxlength="16" required disabled>
+          </label>
         </div>
         <div class="actions">
           <button class="primary" type="submit">Preview copy</button>
