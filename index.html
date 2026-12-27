@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.1</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.15.2</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -150,6 +150,143 @@
         <button id="export" type="button">Export channels</button>
       </div>
       <p id="export-status" class="feedback" role="status"></p>
+      <p id="mem-status" class="feedback" role="status"></p>
+
+      <div id="mem-picker" class="settings-grid" hidden>
+        <div><label for="mem-system">Edit saved systems</label><select id="mem-system"></select></div>
+        <div><label for="mem-section">Browse</label><select id="mem-section" disabled></select></div>
+        <div><label for="mem-container">Site or group</label><select id="mem-container" disabled></select></div>
+      </div>
+
+      <div id="mem-system-info" hidden>
+        <p id="mem-system-type"></p>
+        <small>System type is set when the system is created.</small>
+        <small id="mem-edacs-type-help" hidden>To change Wide or Narrow, edit the EDACS site settings.</small>
+        <a id="mem-add-different-type" href="#mem-create">Add a system with a different type</a>
+      </div>
+      <div class="actions" id="mem-system-actions" hidden>
+        <button type="button" id="mem-system-settings">Edit system settings</button>
+        <button type="button" id="mem-system-rename">Rename system</button>
+        <button type="button" id="mem-copy-groups-button" hidden>Copy talkgroup groups</button>
+        <button type="button" id="mem-copy-sites-button" hidden>Copy sites</button>
+        <button type="button" id="mem-system-delete" class="danger">Preview system deletion</button>
+        <button type="button" id="mem-edit-site-keys" hidden>Edit site quick keys</button>
+      </div>
+      <form class="preview" id="mem-site-keys" aria-labelledby="mem-site-keys-title" hidden>
+        <h3 id="mem-site-keys-title">Site quick keys</h3>
+        <div id="mem-bulk-key-usage"></div>
+        <div class="actions">
+          <label for="mem-common-site-key">Quick key for selected sites</label>
+          <select id="mem-common-site-key"></select>
+          <button type="button" id="mem-fill-site-keys">Set key on selected rows</button>
+        </div>
+        <div class="table-scroll" tabindex="0" aria-label="Site quick key assignments">
+          <table>
+            <thead><tr><th scope="col"><label><input type="checkbox" id="mem-select-all-sites"> All</label></th>
+              <th scope="col">Saved site</th><th scope="col">Current key</th><th scope="col">New key</th></tr></thead>
+            <tbody id="mem-site-key-rows"></tbody>
+          </table>
+        </div>
+        <div class="actions"><button class="primary" type="submit">Preview quick key changes</button>
+          <button type="button" id="mem-cancel-site-keys">Cancel</button></div>
+      </form>
+      <div class="actions" id="mem-container-actions" hidden>
+        <button type="button" id="mem-band-plan" hidden>Edit band plan</button>
+        <button type="button" id="mem-container-settings">Edit site or group settings</button>
+        <button type="button" id="mem-container-rename">Rename site or group</button>
+        <button type="button" id="mem-container-delete" class="danger">Preview site or group deletion</button>
+        <button type="button" id="mem-add-row">Add row</button>
+        <button type="button" id="mem-copy-selected" hidden disabled>Copy selected entries</button>
+        <button type="button" id="mem-delete-selected" class="danger" hidden disabled>Preview selected frequency deletions</button>
+      </div>
+      <div class="table-scroll" id="mem-table-wrap" tabindex="0" aria-label="Saved site or group rows" hidden>
+        <table>
+          <thead><tr><th scope="col" id="mem-select-heading" hidden>
+            <label><input type="checkbox" id="mem-select-all"> All</label></th><th scope="col">Saved entry</th><th scope="col">Details</th>
+            <th scope="col">Index</th><th scope="col">Actions</th></tr></thead>
+          <tbody id="mem-rows"></tbody>
+        </table>
+      </div>
+
+      <form id="mem-copy-groups" class="preview" hidden aria-labelledby="mem-copy-groups-title">
+        <h3 id="mem-copy-groups-title">Copy talkgroup groups</h3>
+        <label>Destination system <select id="mem-copy-groups-system" required></select></label>
+        <label id="mem-copy-new-system-field" hidden>New system name
+          <input id="mem-copy-new-system" type="text" maxlength="16" required disabled>
+        </label>
+        <label id="mem-copy-site-key-field" hidden>Quick key for copied sites
+          <select id="mem-copy-site-key" disabled>
+            <option value="">Keep each site's current quick key</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+        <div class="table-scroll" tabindex="0" id="mem-copy-groups-table" aria-label="Source talkgroup groups">
+          <table>
+            <thead><tr><th scope="col"><label><input type="checkbox" id="mem-copy-groups-all"> All</label></th>
+              <th id="mem-copy-groups-source-heading" scope="col">Source group</th><th scope="col">Memory index</th></tr></thead>
+            <tbody id="mem-copy-groups-rows"></tbody>
+          </table>
+        </div>
+        <div class="actions">
+          <button id="mem-copy-groups-preview" class="primary" type="submit">Preview group copy</button>
+          <button type="button" id="mem-copy-groups-cancel">Cancel</button>
+        </div>
+      </form>
+
+      <form id="mem-copy" class="preview" hidden aria-labelledby="mem-copy-title">
+        <h3 id="mem-copy-title">Copy selected entries</h3>
+        <div class="settings-grid">
+          <label>Destination system <select id="mem-copy-system" required></select></label>
+          <label>Destination group <select id="mem-copy-group" required></select></label>
+          <label id="mem-copy-new-group-field" hidden>New talkgroup group name
+            <input id="mem-copy-new-group" maxlength="16" required disabled>
+          </label>
+        </div>
+        <div class="actions">
+          <button class="primary" type="submit">Preview copy</button>
+          <button type="button" id="mem-copy-cancel">Cancel</button>
+        </div>
+      </form>
+
+      <section class="preview" id="mem-band-panel" hidden aria-labelledby="mem-band-title">
+        <h3 id="mem-band-title">Site band plan</h3>
+        <div class="actions" id="mem-band-rows"></div>
+      </section>
+
+      <form id="mem-editor" class="preview" hidden aria-labelledby="mem-editor-title">
+        <h3 id="mem-editor-title">Edit entry</h3>
+        <p id="mem-site-editor-help" hidden>Enter GPS coordinates as signed decimal degrees. Negative values mean south or west. The form shows the settings reported by this site.</p>
+        <div id="mem-single-key-usage"></div>
+        <div class="settings-grid" id="mem-fields"></div>
+        <div class="actions"><button class="primary" type="submit">Preview changes</button>
+          <button type="button" id="mem-key-via-menu" hidden>Assign quick key using scanner menu</button>
+          <button type="button" id="mem-cancel">Cancel</button></div>
+      </form>
+
+      <div id="mem-key-usage" hidden>
+        <h4 id="mem-key-usage-scope">Quick keys in use</h4>
+        <p id="mem-key-usage-status" class="feedback" role="status"></p>
+        <p id="mem-selected-key-usage" class="feedback" role="status" hidden></p>
+        <button type="button" id="mem-read-key-usage">Refresh assignments</button>
+        <details id="mem-key-usage-list" hidden>
+          <summary>See saved assignments by key</summary>
+          <ul id="mem-key-assignments"></ul>
+        </details>
+      </div>
+
+      <section class="preview" id="mem-preview" hidden aria-labelledby="mem-preview-title">
+        <h3 id="mem-preview-title">Review change</h3>
+        <p id="mem-summary"></p>
+        <ul id="mem-delete-list" hidden></ul>
+        <div class="table-scroll" id="mem-changes-wrap" tabindex="0" aria-label="Before and after values" hidden>
+          <table>
+            <thead><tr><th scope="col">Field</th><th scope="col">Current</th><th scope="col">Proposed</th></tr></thead>
+            <tbody id="mem-changes"></tbody>
+          </table>
+        </div>
+        <div class="actions"><button class="primary" id="mem-apply" type="button">Apply change</button>
+          <button type="button" id="mem-preview-cancel">Cancel preview</button></div>
+      </section>
       <section class="preview" aria-labelledby="location-profile-title">
         <h3 id="location-profile-title">Location profiles</h3>
         <p>Save the scanner’s current programming to a file, or replace all saved scan systems with a profile for this scanner model.</p>
@@ -358,143 +495,6 @@
           <button type="button" data-remove-entry>Remove talkgroup</button>
         </fieldset>
       </template>
-      <p id="mem-status" class="feedback" role="status"></p>
-
-      <div id="mem-picker" class="settings-grid" hidden>
-        <div><label for="mem-system">System</label><select id="mem-system"></select></div>
-        <div><label for="mem-section">Browse</label><select id="mem-section" disabled></select></div>
-        <div><label for="mem-container">Site or group</label><select id="mem-container" disabled></select></div>
-      </div>
-
-      <div id="mem-system-info" hidden>
-        <p id="mem-system-type"></p>
-        <small>System type is set when the system is created.</small>
-        <small id="mem-edacs-type-help" hidden>To change Wide or Narrow, edit the EDACS site settings.</small>
-        <a id="mem-add-different-type" href="#mem-create">Add a system with a different type</a>
-      </div>
-      <div class="actions" id="mem-system-actions" hidden>
-        <button type="button" id="mem-system-settings">Edit system settings</button>
-        <button type="button" id="mem-system-rename">Rename system</button>
-        <button type="button" id="mem-copy-groups-button" hidden>Copy talkgroup groups</button>
-        <button type="button" id="mem-copy-sites-button" hidden>Copy sites</button>
-        <button type="button" id="mem-system-delete" class="danger">Preview system deletion</button>
-        <button type="button" id="mem-edit-site-keys" hidden>Edit site quick keys</button>
-      </div>
-      <form class="preview" id="mem-site-keys" aria-labelledby="mem-site-keys-title" hidden>
-        <h3 id="mem-site-keys-title">Site quick keys</h3>
-        <div id="mem-bulk-key-usage"></div>
-        <div class="actions">
-          <label for="mem-common-site-key">Quick key for selected sites</label>
-          <select id="mem-common-site-key"></select>
-          <button type="button" id="mem-fill-site-keys">Set key on selected rows</button>
-        </div>
-        <div class="table-scroll" tabindex="0" aria-label="Site quick key assignments">
-          <table>
-            <thead><tr><th scope="col"><label><input type="checkbox" id="mem-select-all-sites"> All</label></th>
-              <th scope="col">Saved site</th><th scope="col">Current key</th><th scope="col">New key</th></tr></thead>
-            <tbody id="mem-site-key-rows"></tbody>
-          </table>
-        </div>
-        <div class="actions"><button class="primary" type="submit">Preview quick key changes</button>
-          <button type="button" id="mem-cancel-site-keys">Cancel</button></div>
-      </form>
-      <div class="actions" id="mem-container-actions" hidden>
-        <button type="button" id="mem-band-plan" hidden>Edit band plan</button>
-        <button type="button" id="mem-container-settings">Edit site or group settings</button>
-        <button type="button" id="mem-container-rename">Rename site or group</button>
-        <button type="button" id="mem-container-delete" class="danger">Preview site or group deletion</button>
-        <button type="button" id="mem-add-row">Add row</button>
-        <button type="button" id="mem-copy-selected" hidden disabled>Copy selected entries</button>
-        <button type="button" id="mem-delete-selected" class="danger" hidden disabled>Preview selected frequency deletions</button>
-      </div>
-      <div class="table-scroll" id="mem-table-wrap" tabindex="0" aria-label="Saved site or group rows" hidden>
-        <table>
-          <thead><tr><th scope="col" id="mem-select-heading" hidden>
-            <label><input type="checkbox" id="mem-select-all"> All</label></th><th scope="col">Saved entry</th><th scope="col">Details</th>
-            <th scope="col">Index</th><th scope="col">Actions</th></tr></thead>
-          <tbody id="mem-rows"></tbody>
-        </table>
-      </div>
-
-      <form id="mem-copy-groups" class="preview" hidden aria-labelledby="mem-copy-groups-title">
-        <h3 id="mem-copy-groups-title">Copy talkgroup groups</h3>
-        <label>Destination system <select id="mem-copy-groups-system" required></select></label>
-        <label id="mem-copy-new-system-field" hidden>New system name
-          <input id="mem-copy-new-system" type="text" maxlength="16" required disabled>
-        </label>
-        <label id="mem-copy-site-key-field" hidden>Quick key for copied sites
-          <select id="mem-copy-site-key" disabled>
-            <option value="">Keep each site's current quick key</option>
-            <option value="none">None</option>
-          </select>
-        </label>
-        <div class="table-scroll" tabindex="0" id="mem-copy-groups-table" aria-label="Source talkgroup groups">
-          <table>
-            <thead><tr><th scope="col"><label><input type="checkbox" id="mem-copy-groups-all"> All</label></th>
-              <th id="mem-copy-groups-source-heading" scope="col">Source group</th><th scope="col">Memory index</th></tr></thead>
-            <tbody id="mem-copy-groups-rows"></tbody>
-          </table>
-        </div>
-        <div class="actions">
-          <button id="mem-copy-groups-preview" class="primary" type="submit">Preview group copy</button>
-          <button type="button" id="mem-copy-groups-cancel">Cancel</button>
-        </div>
-      </form>
-
-      <form id="mem-copy" class="preview" hidden aria-labelledby="mem-copy-title">
-        <h3 id="mem-copy-title">Copy selected entries</h3>
-        <div class="settings-grid">
-          <label>Destination system <select id="mem-copy-system" required></select></label>
-          <label>Destination group <select id="mem-copy-group" required></select></label>
-          <label id="mem-copy-new-group-field" hidden>New talkgroup group name
-            <input id="mem-copy-new-group" maxlength="16" required disabled>
-          </label>
-        </div>
-        <div class="actions">
-          <button class="primary" type="submit">Preview copy</button>
-          <button type="button" id="mem-copy-cancel">Cancel</button>
-        </div>
-      </form>
-
-      <section class="preview" id="mem-band-panel" hidden aria-labelledby="mem-band-title">
-        <h3 id="mem-band-title">Site band plan</h3>
-        <div class="actions" id="mem-band-rows"></div>
-      </section>
-
-      <form id="mem-editor" class="preview" hidden aria-labelledby="mem-editor-title">
-        <h3 id="mem-editor-title">Edit entry</h3>
-        <p id="mem-site-editor-help" hidden>Enter GPS coordinates as signed decimal degrees. Negative values mean south or west. The form shows the settings reported by this site.</p>
-        <div id="mem-single-key-usage"></div>
-        <div class="settings-grid" id="mem-fields"></div>
-        <div class="actions"><button class="primary" type="submit">Preview changes</button>
-          <button type="button" id="mem-key-via-menu" hidden>Assign quick key using scanner menu</button>
-          <button type="button" id="mem-cancel">Cancel</button></div>
-      </form>
-
-      <div id="mem-key-usage" hidden>
-        <h4 id="mem-key-usage-scope">Quick keys in use</h4>
-        <p id="mem-key-usage-status" class="feedback" role="status"></p>
-        <p id="mem-selected-key-usage" class="feedback" role="status" hidden></p>
-        <button type="button" id="mem-read-key-usage">Refresh assignments</button>
-        <details id="mem-key-usage-list" hidden>
-          <summary>See saved assignments by key</summary>
-          <ul id="mem-key-assignments"></ul>
-        </details>
-      </div>
-
-      <section class="preview" id="mem-preview" hidden aria-labelledby="mem-preview-title">
-        <h3 id="mem-preview-title">Review change</h3>
-        <p id="mem-summary"></p>
-        <ul id="mem-delete-list" hidden></ul>
-        <div class="table-scroll" id="mem-changes-wrap" tabindex="0" aria-label="Before and after values" hidden>
-          <table>
-            <thead><tr><th scope="col">Field</th><th scope="col">Current</th><th scope="col">Proposed</th></tr></thead>
-            <tbody id="mem-changes"></tbody>
-          </table>
-        </div>
-        <div class="actions"><button class="primary" id="mem-apply" type="button">Apply change</button>
-          <button type="button" id="mem-preview-cancel">Cancel preview</button></div>
-      </section>
     </section>
 
     <section class="import full-width" aria-labelledby="settings-title">
