@@ -778,13 +778,13 @@ def site_copy_band(radio, system_type, key, record):
     return command, rows, args
 
 
-def site_frequency_fields(kind, key, row):
+def site_frequency_fields(kind, key, row, *, preserve_raw_color=False):
     code, lcn, locked = (value.strip() for value in row[:3])
     if stored_frequency(code) is None or locked not in ("0", "1"):
         raise ScannerError(f"TFQ: unable to verify the frequency or lockout at index {key}")
     color = ""
     if kind == "dmr_frequency":
-        data = row_from_reply(key, row)
+        data = row_from_reply(key, row, preserve_raw_color=preserve_raw_color)
         lcn, color = str(data["lcn"]), str(data["color"])
     elif kind in ("edacs_frequency", "ltr_frequency"):
         maximum = 30 if kind == "edacs_frequency" else 20

@@ -98,15 +98,26 @@ class ProfileTests(unittest.TestCase):
     def test_dmr_color_is_retried_and_lockout_is_written_separately(self):
         radio = Mock()
         frequency = ["09353500", "29", "1", "", "", "", "", "15"]
-        reply = ["09353500", "29", "0", "-1", "-1", "20", "21", "", "", "", "", ""]
+        reply = ["09353500", "29", "0", "-1", "-1", "20", "21", "", "", "", "", "4351"]
         radio.ask.side_effect = [reply, [*reply[:-1], "4111"],
                                 [*reply[:2], "1", *reply[3:-1], "100F"]]
         profiles.write_dmr_frequency(radio, "22", "20", "21", frequency)
         self.assertEqual(radio.set.call_args_list, [
             call("TFQ", "22", "09353500", "29", "", "", "", "", "", "15"),
-            call("TFQ", "22", "", "", "", "", "", "", "", "4111"),
+            call("TFQ", "22", "", "", "", "", "", "", "", "100F"),
             call("TFQ", "22", "", "", "1", "", "", "", "", ""),
         ])
+
+    def test_backup_preserves_reported_4351_without_accepting_it_as_color_15(self):
+        radio = Mock()
+        reply = ["09353500", "29", "0", "-1", "-1", "20", "21", "", "", "", "", "4351"]
+        radio.ask.return_value = reply
+        saved = profiles.frequency_fields("dmr_frequency", 22, reply)
+        self.assertEqual(saved[-1], "4351")
+        profiles.validate_rows([saved], "dmr_frequency")
+        profiles.write_dmr_frequency(radio, "22", "20", "21", saved)
+        with self.assertRaisesRegex(ScannerError, "color 15 did not confirm.*4351"):
+            profiles.write_dmr_frequency(radio, "22", "20", "21", [*saved[:-1], "15"])
 
     def test_dmr_check_removes_probe_and_preserves_original_systems_on_failure(self):
         system = self.incoming["systems"][0]

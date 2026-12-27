@@ -8,6 +8,7 @@ from trunk import (
 )
 
 MOTO_TRBO = "TRBO"
+RAW_COLOR_SENTINEL = "4351"
 
 
 def index(value, label):
@@ -33,7 +34,7 @@ def read_sites(radio, system_index):
     return {"name": data[1], "sites": sites}
 
 
-def row_from_reply(channel_index, reply):
+def row_from_reply(channel_index, reply, *, preserve_raw_color=False):
     if len(reply) not in (11, 12):
         raise ScannerError(f"TFQ: unexpected MotoTRBO field count ({len(reply)}) at memory index {channel_index}")
     # Some replies omit the reserved slot before color and end in an empty field.
@@ -42,7 +43,10 @@ def row_from_reply(channel_index, reply):
     if not re.fullmatch(r"[0-9]{8}", code) or not re.fullmatch(r"[0-9]{1,4}", lcn) or int(lcn) > 4094:
         raise ScannerError(f"TFQ: frequency or LCN unavailable at memory index {channel_index}")
     try:
-        color = read_color_code(color)
+        if preserve_raw_color and color in (RAW_COLOR_SENTINEL, "10FF"):
+            color = RAW_COLOR_SENTINEL
+        else:
+            color = read_color_code(color)
     except ScannerError as error:
         raise ScannerError(f"TFQ: color code unavailable at memory index {channel_index} (scanner reported {color or 'blank'})") from error
     return {"index": channel_index, "mhz": display_mhz(code), "lcn": int(lcn), "color": color}

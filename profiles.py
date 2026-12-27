@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 
-from dmr import row_from_reply
+from dmr import RAW_COLOR_SENTINEL, row_from_reply
 from memory import (BAND_PLANS, CONTAINERS, ROWS, SYSTEMS, band_rows, containers,
                     content_signature, copy_wire_fields, encode_band_row, get_rows,
                     read_details, site_copy_fields, site_frequency_fields, system_summary)
@@ -40,7 +40,7 @@ def system_fields(radio, reply):
 
 
 def frequency_fields(kind, index, reply):
-    fields = site_frequency_fields(kind, index, reply)
+    fields = site_frequency_fields(kind, index, reply, preserve_raw_color=True)
     if kind == "scat_frequency":
         fields[4:6] = reply[8:10]
     return fields
@@ -203,7 +203,7 @@ def validate_rows(rows, kind):
                                     "ltr_frequency": (1, 20)}[kind]
                 if not re.fullmatch(r"[0-9]{1,4}", fields[1]) or not lcn_min <= int(fields[1]) <= lcn_max:
                     raise ValueError("Invalid frequency LCN in the location profile.")
-            if kind == "dmr_frequency" and fields[7] not in {"SRCH", *(str(i) for i in range(16))}:
+            if kind == "dmr_frequency" and fields[7] not in {"SRCH", RAW_COLOR_SENTINEL, *(str(i) for i in range(16))}:
                 raise ValueError("Invalid DMR color code in the location profile.")
             code = fields[0]
         elif kind == "channel":
@@ -307,36 +307,43 @@ def compare_fields(command, index, expected, actual):
 
 def write_dmr_frequency(radio, index, system, site, fields):
     code, lcn, lockout, _, _, _, _, color = fields
-    alternative = str(0x1000 + int(color)) if color != "SRCH" else None
-    try:
-        # Use the same initial TFQ layout as the dedicated DMR editor.
-        radio.set("TFQ", index, code, lcn, "", "", "", "", "", color)
-    except Rejected:
-        if alternative is None:
-            raise
-        radio.set("TFQ", index, code, lcn, "", "", "", "", "", alternative)
-        alternative = None
-    reply = radio.ask("TFQ", index, minimum=11)
-    if reply[5:7] != [str(system), str(site)]:
-        raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
-    if reply[0] != code or not reply[1].isdigit() or int(reply[1]) != int(lcn):
-        raise ScannerError(f"TFQ: frequency or LCN did not confirm at memory index {index}.")
-    if alternative is not None:
+    if color == "SRCH":
+        candidates = (color,)
+    elif color == RAW_COLOR_SENTINEL:
+        candidates = (color, "10FF", "SRCH")
+    else:
+        encoded = 0x1000 + int(color)
+        candidates = (color, f"{encoded:X}", str(encoded))
+
+    owner = [str(system), str(site)]
+    frequency_args = (code, lcn)
+    for candidate in candidates:
         try:
-            confirmed = str(row_from_reply(index, reply)["color"]) == color
-        except ScannerError:
-            confirmed = False
-        if not confirmed:
-            # Some firmware reports a 4096-based numeric color. Try that value by itself.
-            radio.set("TFQ", index, "", "", "", "", "", "", "", alternative)
-            reply = radio.ask("TFQ", index, minimum=11)
-    if reply[5:7] != [str(system), str(site)]:
-        raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
+            radio.set("TFQ", index, *frequency_args, "", "", "", "", "", candidate)
+        except Rejected as error:
+            detail = str(error)
+            continue
+        reply = radio.ask("TFQ", index, minimum=11)
+        if reply[5:7] != owner:
+            raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
+        if reply[0] != code or not reply[1].isdigit() or int(reply[1]) != int(lcn):
+            raise ScannerError(f"TFQ: frequency or LCN did not confirm at memory index {index}.")
+        frequency_args = ("", "")
+        try:
+            actual = row_from_reply(index, reply, preserve_raw_color=True)["color"]
+        except ScannerError as error:
+            detail = str(error)
+        else:
+            if str(actual) == color:
+                break
+            detail = f"scanner reported {actual}"
+    else:
+        raise ScannerError(f"TFQ: color {color} did not confirm at memory index {index} ({detail}).")
     if reply[2] != lockout:
         radio.set("TFQ", index, "", "", lockout, "", "", "", "", "")
         reply = radio.ask("TFQ", index, minimum=11)
-    if reply[5:7] != [str(system), str(site)]:
-        raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
+        if reply[5:7] != owner:
+            raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
     compare_fields("TFQ", index, fields, frequency_fields("dmr_frequency", index, reply))
 
 
