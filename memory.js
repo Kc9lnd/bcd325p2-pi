@@ -33,6 +33,7 @@ const memCopyGroups = element("mem-copy-groups");
 const memCopyGroupsSystem = element("mem-copy-groups-system");
 const memCopyGroupsRows = element("mem-copy-groups-rows");
 const memCopyGroupsAll = element("mem-copy-groups-all");
+let memCopySection = null;
 const memCopyButton = element("mem-copy-selected");
 const memCopy = element("mem-copy");
 const memCopySystem = element("mem-copy-system");
@@ -165,6 +166,7 @@ memSystem.addEventListener("change", () => {
     element("mem-system-actions").hidden = memView.system.protected;
     element("mem-system-settings").hidden = !Object.keys(memView.system.details).length;
     element("mem-copy-groups-button").hidden = !memView.sections.includes("talkgroups");
+    element("mem-copy-sites-button").hidden = !memView.sections.includes("sites") || type === "EDS";
     showStatus(memStatus, memView.system.protected ? "This system is read-only." :
       `Loaded ${memView.system.name}${memDetailsLabel(memView.system.details)}. Choose sites or groups to browse.`);
   });
@@ -474,24 +476,30 @@ memDeleteSelected.addEventListener("click", () => {
   memRequestPreview({action: "delete-frequencies", selection, values: {rows}});
 });
 
-element("mem-copy-groups-button").addEventListener("click", () => {
+function memOpenBulkCopy(section) {
   if (operationActive) return;
   memCloseEditor();
+  const sites = section === "sites";
+  const plural = sites ? "sites" : "talkgroup groups";
+  const singular = sites ? "site" : "group";
   const source = memSelection("system");
   const choices = memKnownSystems.filter(system =>
     system.index !== source.system && system.type === memView.system.type && !system.protected);
   if (!choices.length) {
-    showStatus(memStatus, "Create or load another system of the same type to copy groups into.", true);
+    showStatus(memStatus, `Create or load another system of the same type to copy ${plural} into.`, true);
     return;
   }
-  run(memStatus, "Reading source talkgroup groups…", async () => {
-    const {containers} = await (await request("memory", {
-      selection: {...source, section: "talkgroups"},
-    })).json();
+  run(memStatus, `Reading source ${plural}…`, async () => {
+    const {containers} = await (await request("memory", {selection: {...source, section}})).json();
     if (!containers.length) {
-      showStatus(memStatus, "This system has no talkgroup groups.");
+      showStatus(memStatus, `This system has no ${plural}.`);
       return;
     }
+    memCopySection = section;
+    element("mem-copy-groups-title").textContent = `Copy ${plural}`;
+    element("mem-copy-groups-table").setAttribute("aria-label", `Source ${plural}`);
+    element("mem-copy-groups-source-heading").textContent = `Source ${singular}`;
+    element("mem-copy-groups-preview").textContent = `Preview ${singular} copy`;
     memOptions(memCopyGroupsSystem, "Choose destination system",
       choices.map(system => new Option(memSystemLabel(system), system.index)));
     const rows = document.createDocumentFragment();
@@ -500,7 +508,7 @@ element("mem-copy-groups-button").addEventListener("click", () => {
       const check = document.createElement("input");
       check.type = "checkbox";
       check.value = group.index;
-      check.setAttribute("aria-label", `Select ${group.name} (group ${group.index})`);
+      check.setAttribute("aria-label", `Select ${group.name} (${singular} ${group.index})`);
       row.insertCell().append(check);
       row.insertCell().textContent = group.name;
       row.insertCell().textContent = group.index;
@@ -510,9 +518,12 @@ element("mem-copy-groups-button").addEventListener("click", () => {
     memCopyGroupsAll.checked = memCopyGroupsAll.indeterminate = false;
     memCopyGroups.hidden = false;
     memCopyGroupsSystem.focus();
-    showStatus(memStatus, "Select the talkgroup groups to copy.");
+    showStatus(memStatus, `Select the ${plural} to copy.`);
   });
-});
+}
+
+element("mem-copy-groups-button").addEventListener("click", () => memOpenBulkCopy("talkgroups"));
+element("mem-copy-sites-button").addEventListener("click", () => memOpenBulkCopy("sites"));
 
 function memCopyGroupChecks() {
   return Array.from(memCopyGroupsRows.querySelectorAll('input[type="checkbox"]'));
@@ -535,13 +546,14 @@ element("mem-copy-groups-cancel").addEventListener("click", memCloseEditor);
 memCopyGroups.addEventListener("submit", event => {
   event.preventDefault();
   if (operationActive) return;
-  const groups = memCopyGroupChecks().filter(check => check.checked).map(check => Number(check.value));
-  if (!groups.length) {
-    showStatus(memStatus, "Select at least one talkgroup group to copy.", true);
+  const keys = memCopyGroupChecks().filter(check => check.checked).map(check => Number(check.value));
+  const section = memCopySection === "sites" ? "sites" : "groups";
+  if (!keys.length) {
+    showStatus(memStatus, `Select at least one ${section === "sites" ? "site" : "talkgroup group"} to copy.`, true);
     return;
   }
-  memRequestPreview({action: "copy-groups", selection: memSelection("system"),
-    values: {system: Number(memCopyGroupsSystem.value), groups}});
+  memRequestPreview({action: `copy-${section}`, selection: memSelection("system"),
+    values: {system: Number(memCopyGroupsSystem.value), [section]: keys}});
 });
 
 function memSyncCopyGroup() {
@@ -963,6 +975,21 @@ function memRequestPreview(operation) {
         `Delete ${plan.kind} “${plan.title}” (index ${plan.index}) from ${plan.system} (system index ${plan.system_index}). ` +
         (plan.descendants ? `This also deletes ${plan.descendants} contained entries. ` : "") +
         "This action cannot be undone in the app.";
+    } else if (plan.action === "copy-sites") {
+      const skipped = plan.sites.length - plan.copies;
+      element("mem-summary").textContent = `Copy ${plan.copies} site(s) to ${plan.title}. ${skipped} skipped by name.`;
+      for (const site of plan.sites) {
+        const label = `${site.title} · index ${site.source}`;
+        if (site.skipped) {
+          appendRow(rows, [label, "A site with this name already exists", "Skip"]);
+          continue;
+        }
+        const settings = Object.entries(site.settings).map(([key, value]) =>
+          `${memFieldNames[key]} ${memValue(value)}`);
+        if (site.band_plan) settings.push("Stored band plan");
+        const frequencies = site.frequencies.length ? site.frequencies.map(mhz => `${mhz} MHz`).join(", ") : "No frequencies";
+        appendRow(rows, [label, `${frequencies}. ${settings.join(" · ")}`, "Copy site"]);
+      }
     } else if (plan.action === "copy-groups") {
       element("mem-summary").textContent = `Copy to ${plan.title}. Create ${plan.new_groups} groups and copy ${plan.copies} talkgroups.`;
       for (const group of plan.groups) {
@@ -1004,9 +1031,11 @@ function memRequestPreview(operation) {
     element("mem-changes-wrap").hidden = deletion;
     memApply.textContent = deletion ? "Delete from scanner" : plan.action === "copy-rows"
       ? (plan.group === null ? "Create group and copy" : "Copy to group")
-      : plan.action === "copy-groups" ? "Copy groups to scanner" : "Save to scanner";
+      : plan.action === "copy-groups" ? "Copy groups to scanner"
+      : plan.action === "copy-sites" ? "Copy sites to scanner" : "Save to scanner";
     memApply.hidden = (plan.action === "copy-rows" && plan.rows.every(row => row.duplicate))
-      || (plan.action === "copy-groups" && !plan.copies && !plan.new_groups);
+      || (plan.action === "copy-groups" && !plan.copies && !plan.new_groups)
+      || (plan.action === "copy-sites" && !plan.copies);
     memApply.className = deletion ? "danger" : "primary";
     memPending = {operation, plan};
     memPreview.hidden = false;
@@ -1024,9 +1053,15 @@ memApply.addEventListener("click", async () => {
   if (batch && !window.confirm(`Permanently delete ${plan.rows.length} frequencies from “${plan.title}”?`)) return;
   await run(memStatus, "Applying the confirmed change…", async () => {
     const siteKeys = plan.action === "save-site-keys";
-    if (batch || siteKeys || ["copy-rows", "copy-groups"].includes(plan.action)) memClearPreview();
+    if (batch || siteKeys || ["copy-rows", "copy-groups", "copy-sites"].includes(plan.action)) memClearPreview();
     try {
       const response = await request("memory-save", payload);
+      if (plan.action === "copy-sites") {
+        const result = await response.json();
+        memCloseEditor();
+        showStatus(memStatus, `Copied and verified ${result.copied} site(s) in ${result.title}.`);
+        return;
+      }
       if (plan.action === "copy-groups") {
         const result = await response.json();
         memCloseEditor();

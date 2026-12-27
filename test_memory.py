@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from memory import apply_operation, prepare_operation, read_memory, read_memory_usage, read_quick_key_usage, validate_operation
+from memory import apply_operation, apply_site_copy, prepare_operation, read_memory, read_memory_usage, read_quick_key_usage, validate_operation
 from scanner import Scanner, ScannerError
 from test_scanner import SerialScript
 
@@ -197,6 +197,70 @@ class MemoryTests(unittest.TestCase):
         groups["11"][0][1][1] = "County Fire"
         self.assertEqual(apply_operation(radio, operation, plan),
                          {"action": "copy-groups", "title": "Destination", "created": 1, "copied": 1})
+
+    def test_copy_sites_preserves_dmr_settings_skips_existing_names_and_checks_capacity(self):
+        source = system_record("TRBO", "Source", "2", "4")
+        destination = system_record("TRBO", "Destination", "11", "11")
+        north = site_reply("North", "4", "3").split(",")[1:]
+        north[2] = "5"
+        south = site_reply("South", channel="6").split(",")[1:]
+        existing = site_reply("south", channel="0").split(",")[1:]
+        existing[12] = "10"
+        freq = site_frequency().split(",")[1:]
+        copied_site = north.copy()
+        copied_site[4], copied_site[12] = "1", "10"
+        copied_freq = freq.copy()
+        copied_freq[5:7] = ["10", "12"]
+        radio = self.use_radio([
+            ("AST,10,", "AST,12"),
+            ("SIF,12,North,5,0,1,AUTO,0,1,,,,,,,,,,,,", "SIF,OK"),
+            ("SIF,12", "SIF," + ",".join(copied_site)),
+            ("ACC,12", "ACC,13"),
+            ("TFQ,13,04510250,5,0,,,,,15", "TFQ,OK"),
+            ("TFQ,13", "TFQ," + ",".join(copied_freq)),
+            ("SIF,12,,,,0,,,,,,,,,,,,,,,", "SIF,OK"),
+            ("SIF,12", "SIF,,North,5,0,0"),
+        ])
+        radio.systems = Mock(return_value=[(1, source), (10, destination)])
+        records = {"2": [(2, north), (4, south)], "3": [(3, freq)],
+                   "11": [(11, existing)], "0": []}
+        radio.chain = Mock(side_effect=lambda command, start, *_: records[start])
+        ask = radio.ask
+        usage = ["0", "2", "1000", "2"]
+        radio.ask = lambda command, *args, **kwargs: usage if command == "MEM" else ask(command, *args, **kwargs)
+        operation = validate_operation({"action": "copy-sites", "selection": {"system": 1},
+                                        "values": {"sites": [2, 4], "system": 10}})
+        with self.assertRaisesRegex(ValueError, "enough site"):
+            prepare_operation(radio, operation)
+        usage[2] = "3"
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["copies"], 1)
+        self.assertEqual(plan["sites"][0]["frequencies"], ["451.0250"])
+        self.assertEqual(plan["sites"][0]["settings"]["quick_key"], "5")
+        self.assertTrue(plan["sites"][1]["skipped"])
+        north[2] = "7"
+        with self.assertRaisesRegex(ScannerError, "changed after preview"):
+            apply_operation(radio, operation, plan)
+        north[2] = "5"
+        self.assertEqual(apply_operation(radio, operation, plan),
+                         {"action": "copy-sites", "title": "Destination", "copied": 1})
+
+    def test_copy_p25_site_writes_band_plan_before_unlocking(self):
+        radio = Mock(spec=Scanner)
+        radio.allocate.return_value = "12"
+        record = site_reply("P25").split(",")[1:]
+        record[4], record[12] = "1", "10"
+        first_row = {"base_mhz": "851.00625", "spacing_khz": "6.25"}
+        rows = [first_row] + [{"base_mhz": "0", "spacing_khz": "0"}] * 15
+        base = f"{int(851.00625 * 200000):X}"
+        args = [base, "32", *[""] * 30]
+        radio.ask.side_effect = [record, [base, "32", *["0"] * 30], ["", "P25", ".", "0", "0"]]
+        site = ["P25", ".", "0", "0", "AUTO", "0", "1", *[""] * 12]
+        apply_site_copy(radio, 10, ("frequency", site, [], ("ABP", rows, args)))
+        writes = [call.args for call in radio.set.call_args_list]
+        self.assertEqual(writes[0][5], "1")
+        self.assertEqual(writes[1], ("ABP", "12", *args))
+        self.assertEqual(writes[2][5], 0)
 
     def test_unrecognized_saved_system_type_is_visible_for_viewing(self):
         radio = self.use_radio([])
