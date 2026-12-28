@@ -625,6 +625,9 @@ function siteOptionFields(quickKeySelect) {
     ["quick_key", "Site quick key (0–99)", {type: "number", min: 0, max: 99, step: 1, placeholder: "None"}],
     ["modulation", "Modulation", {options: ["AUTO", "FM", "NFM"]}],
     ["attenuation", "Enable attenuation", {type: "checkbox"}],
+    ["hold_seconds", "Hold time (seconds)", {type: "number", min: 0, max: 255, step: 1}],
+    ["startup_key", "Startup key (0–9)", {type: "number", min: 0, max: 9, step: 1}],
+    ["lockout", "Lock out site", {type: "checkbox"}],
     ["latitude", "Latitude", {inputMode: "decimal", placeholder: "39.0911"}],
     ["longitude", "Longitude", {inputMode: "decimal", placeholder: "-94.4155"}],
     ["range", "Range (scanner units)", {type: "number", min: 0.5, max: 125, step: 0.5}],
@@ -646,13 +649,48 @@ function siteOptionFields(quickKeySelect) {
   return {fields, controls};
 }
 
+function populateSiteOptions({controls}, options = {}) {
+  const {location, ...settings} = options;
+  const values = {...settings, ...location};
+  for (const [key, value] of Object.entries(values)) {
+    const control = controls[key];
+    if (!control || value == null) continue;
+    if (control.type === "checkbox") control.checked = value;
+    else {
+      control.value = String(value);
+      control.dispatchEvent(new Event("change"));
+    }
+  }
+}
+
+function describeReferenceSite(site) {
+  if (!site?.reference) return "";
+  const {rfss, site_dec, site_hex, county, nac} = site.reference;
+  return [county, rfss && `RFSS ${rfss}`, site_dec && `Site ${site_dec}`,
+    site_hex && `Hex ${site_hex}`, nac && `Published NAC ${nac}`].filter(Boolean).join(" · ");
+}
+
+function referenceControlLabel(site, mhz) {
+  const role = site?.frequencies.find(entry => Number(entry.mhz) === Number(mhz))?.control_role;
+  return role === "alternate" ? "Alternate control (CSV)" : role === "control" ? "Control (CSV)" : "";
+}
+
+function referenceSiteWarnings(data) {
+  const extra = data.warning_count - data.warnings.length;
+  return [...data.warnings, ...(extra > 0 ? [`${extra} more location rows need review.`] : [])].join(" ");
+}
+
 function readSiteOptions({controls}) {
-  const {quick_key, modulation, attenuation, latitude, longitude, range, enabled} = controls;
+  const {quick_key, modulation, attenuation, hold_seconds, startup_key, lockout, latitude, longitude, range, enabled} = controls;
   if (!quick_key.validity.valid || !range.validity.valid) {
     throw new Error("Use a whole quick key from 0 to 99 and a range from 0.5 to 125 in steps of 0.5.");
   }
   const options = {};
-  if (quick_key.value !== "") options.quick_key = Number(quick_key.value);
+  for (const [name, control] of Object.entries({quick_key, hold_seconds, startup_key})) {
+    if (!control.validity.valid) throw new Error(`Check the ${name.replaceAll("_", " ")} value.`);
+    if (control.value !== "") options[name] = Number(control.value);
+  }
+  if (lockout.checked) options.lockout = true;
   if (modulation.value !== "AUTO") options.modulation = modulation.value;
   if (attenuation.checked) options.attenuation = true;
   if ([latitude, longitude, range].some(input => input.value.trim()) || enabled.checked) {
@@ -665,7 +703,9 @@ function readSiteOptions({controls}) {
 }
 
 function describeSiteOptions(options) {
-  const {quick_key, modulation, attenuation, location} = options;
+  const {quick_key, modulation, attenuation, location, hold_seconds, startup_key, lockout} = options;
   const gps = location ? `${location.latitude}, ${location.longitude} · Range ${location.range} · GPS ${location.enabled ? "on" : "off"}` : "No GPS location";
-  return `Quick key ${quick_key ?? "none"} · ${modulation ?? "AUTO"} · Attenuation ${attenuation ? "on" : "off"} · ${gps}`;
+  return [`Quick key ${quick_key ?? "none"}`, modulation ?? "AUTO",
+    `Attenuation ${attenuation ? "on" : "off"}`, gps, hold_seconds && `Hold ${hold_seconds} s`,
+    startup_key != null && `Startup key ${startup_key}`, lockout && "Locked out"].filter(Boolean).join(" · ");
 }

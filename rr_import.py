@@ -10,7 +10,7 @@ from memory import containers, content_signature, get_rows, get_system, get_syst
 from scanner import ScannerError, frequency, validate_channel_options
 from trunk import (
     TRN_FIELD_COUNT, TRN_ID_FORMAT, entries, fields, frequency_entry, integer, label,
-    has_site_options, program_p25, set_site, trunk_id, validate_p25, validate_site_options, verify_name, verify_site,
+    has_site_options, program_p25, set_site, trunk_id, validate_location, validate_p25, validate_site_options, verify_name, verify_site,
 )
 
 MAX_SOURCE_ROWS = 20000
@@ -91,9 +91,77 @@ def site_frequencies(cells):
         index = Decimal(mhz), lcn
         entry = recorded.setdefault(index, {"mhz": mhz, "control": False})
         entry["control"] = entry["control"] or bool(marker)
+        if marker and (marker.lower() != "a" or "control_role" not in entry):
+            entry["control_role"] = "alternate" if marker.lower() == "a" else "control"
         if lcn is not None:
             entry["lcn"] = int(lcn)
     return list(recorded.values())
+
+
+SITE_COLUMNS = {
+    "latitude": ("lat", "latitude"),
+    "longitude": ("lon", "long", "lng", "longitude"),
+    "range": ("range", "radius", "gps range"),
+    "enabled": ("gps enabled", "gps enable", "use gps", "location enabled"),
+    "rfss": ("rfss",),
+    "site_dec": ("site dec", "site decimal", "site id"),
+    "site_hex": ("site hex",),
+    "nac": ("site nac", "nac"),
+    "county": ("county name", "county"),
+    "quick_key": ("site quick key", "quick key"),
+    "hold_seconds": ("hold seconds", "hold time"),
+    "startup_key": ("startup key",),
+    "modulation": ("modulation",),
+    "attenuation": ("attenuation", "attenuator"),
+    "lockout": ("lockout", "locked"),
+    "edacs_type": ("edacs type", "edacs site type"),
+}
+
+
+def source_switch(value, label):
+    values = {"on": True, "yes": True, "true": True, "1": True,
+              "off": False, "no": False, "false": False, "0": False}
+    if value.casefold() not in values:
+        raise ValueError(f"{label} must be on or off")
+    return values[value.casefold()]
+
+
+def source_site_fields(row, columns):
+    data = {name: cell(row, pos) for name, pos in columns.items()}
+    data = {name: value for name, value in data.items() if value and value.upper() not in {"N/A", "-"}}
+    gps = {name: data[name] for name in ("latitude", "longitude", "range") if name in data}
+    warnings = []
+    options = {}
+    if gps or "enabled" in data:
+        try:
+            if len(gps) != 3:
+                raise ValueError("latitude, longitude, and range are all required")
+            gps["enabled"] = source_switch(data.get("enabled", "off"), "GPS enabled")
+            options["location"] = validate_location(gps)
+        except ValueError as error:
+            warnings.append(f"GPS location skipped ({error})")
+    for name, limit in (("quick_key", 99), ("hold_seconds", 255), ("startup_key", 9)):
+        if name in data and data[name].upper() != "NONE":
+            options[name] = source_integer(data[name], name.replace("_", " ").capitalize(), 0, limit)
+    for name in ("attenuation", "lockout"):
+        if name in data:
+            options[name] = source_switch(data[name], name.capitalize())
+    if "modulation" in data:
+        modulation = data["modulation"].upper()
+        options["modulation"] = "NFM" if modulation == "FMN" else modulation
+    validate_site_options(options)
+    result = {}
+    if options:
+        result["options"] = options
+    reference = {name: data[name] for name in ("rfss", "site_dec", "site_hex", "nac", "county") if name in data}
+    if reference:
+        result["reference"] = reference
+    if "edacs_type" in data:
+        edacs = data["edacs_type"].upper()
+        if edacs not in {"WIDE", "NARROW"}:
+            raise ValueError("EDACS site type must be Wide or Narrow")
+        result["edacs_type"] = edacs
+    return result, warnings
 
 
 def parse_sites(text):
@@ -101,6 +169,7 @@ def parse_sites(text):
     sites = []
     labels = set()
     sites_by_name = {}
+    warnings = []
     for line, row in text_rows(text):
         keys = [key(value) for value in row]
         freq_column = next((pos for pos, field in enumerate(keys)
@@ -112,11 +181,12 @@ def parse_sites(text):
             frequency_columns = [pos for pos in range(freq_column, len(keys))
                                  if not keys[pos] or FIELD_FREQUENCIES.fullmatch(keys[pos])]
             header = (name_column, frequency_columns, column(keys, ("lcn", "logical channel number")),
-                      column(keys, ("color code", "colour code", "cc")), len(row))
+                      column(keys, ("color code", "colour code", "cc")), len(row),
+                      {name: column(keys, aliases) for name, aliases in SITE_COLUMNS.items()})
             continue
         if header is None:
             continue
-        name_pos, freq_positions, lcn_pos, color_pos, width = header
+        name_pos, freq_positions, lcn_pos, color_pos, width, site_columns = header
         source_name = cell(row, name_pos)
         if not source_name or not any(cell(row, pos) for pos in freq_positions):
             raise ValueError(f"Site table row {line}: missing site name or frequencies.")
@@ -132,23 +202,37 @@ def parse_sites(text):
                 if color:
                     frequencies[0]["color"] = ("SRCH" if color.upper() in {"SEARCH", "SRCH"} else
                                                source_integer(color, "Color code", 0, 15))
+            site_fields, notices = source_site_fields(row, site_columns)
         except ValueError as error:
             raise ValueError(f"Site table row {line}: {error}") from error
         if not frequencies:
             continue
+        warnings.extend(f"Row {line}, {source_name}: {notice}." for notice in notices)
         separate_frequencies = lcn_pos is not None or color_pos is not None
-        existing = sites_by_name.get(source_name) if separate_frequencies else None
+        reference = site_fields.get("reference", {})
+        site_key = source_name, reference.get("rfss"), reference.get("site_dec") or reference.get("site_hex")
+        existing = sites_by_name.get(site_key) if separate_frequencies else None
         if existing is not None:
+            for name, value in site_fields.items():
+                merged = existing.get(name, {})
+                if isinstance(value, dict):
+                    if any(field in merged and merged[field] != part for field, part in value.items()):
+                        raise ValueError(f"Site table row {line}: conflicting {name} for {source_name}.")
+                    existing[name] = merged | value
+                elif name in existing and existing[name] != value:
+                    raise ValueError(f"Site table row {line}: conflicting {name} for {source_name}.")
+                else:
+                    existing[name] = value
             existing["frequencies"].extend(frequencies)
         else:
             radio_name = unique_scanner_label(source_name, f"Site {len(sites) + 1}", labels)
-            site = {"name": radio_name, "source_name": source_name, "frequencies": frequencies}
+            site = {"name": radio_name, "source_name": source_name, "frequencies": frequencies, **site_fields}
             sites.append(site)
             if separate_frequencies:
-                sites_by_name[source_name] = site
+                sites_by_name[site_key] = site
     if not sites:
         raise ValueError("No sites found. Use the Sites CSV or copy the site table with its Name and Frequencies headers.")
-    return {"sites": sites}
+    return {"sites": sites, "warnings": warnings[:8], "warning_count": len(warnings)}
 
 
 def source_talkgroup_id(value, kind):

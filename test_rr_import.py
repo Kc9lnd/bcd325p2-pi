@@ -3,6 +3,7 @@ from unittest.mock import Mock, patch
 
 from rr_import import add_to_system, apply_import, parse_channels, parse_sites, parse_talkgroups, plan_import, validate_selection
 from scanner import Scanner, ScannerError
+from trunk import TRUNK_TYPES, validate_trunk, wire_location
 from test_scanner import SerialScript
 
 
@@ -39,6 +40,45 @@ class RadioReferenceTests(unittest.TestCase):
         self.assertEqual([f["control"] for f in first["frequencies"]], [True, False, True])
         self.assertLessEqual(len(first["name"]), 16)
         self.assertNotEqual(first["name"], second["name"])
+
+    def test_site_csv_location_previews_for_every_trunked_type(self):
+        text = ("RFSS,Site Dec,Site Hex,Site NAC,Description,County Name,Lat,Lon,Range,Frequencies\n"
+                "5,006,6,1C4,Independence,Jackson,39.09842,-94.36253,25,154.935000c")
+        result = parse_sites(text)
+        site = result["sites"][0]
+        self.assertFalse(result["warnings"])
+        self.assertEqual(site["reference"], {
+            "rfss": "5", "site_dec": "006", "site_hex": "6", "nac": "1C4", "county": "Jackson",
+        })
+        self.assertEqual(site["frequencies"][0]["control_role"], "control")
+        for kind in TRUNK_TYPES:
+            with self.subTest(kind=kind):
+                frequency = {"mhz": site["frequencies"][0]["mhz"]}
+                if kind in {"TRBO", "EDC", "LTR"}:
+                    frequency["lcn"] = 7
+                config = {"type": kind, "name": "GPS Test", "id_search": kind != "EDS",
+                          "sites": [{"name": site["name"], "frequencies": [frequency], **site["options"]}]}
+                location = validate_trunk(config)["sites"][0]["location"]
+                self.assertEqual(location, {"latitude": "39.09842", "longitude": "-94.36253",
+                                            "range": "25", "enabled": False})
+                self.assertEqual(wire_location(location), ("39055431N", "094214511W", "50", "0"))
+
+    def test_site_csv_retains_explicit_settings_and_flags_bad_gps(self):
+        text = ("Name,Lat,Lon,Range,GPS Enabled,Quick Key,Attenuation,Startup Key,Hold Time,"
+                "Modulation,Lockout,EDACS Site Type,Frequency\n"
+                "North,39.5,-94.25,7.5,Yes,10,On,0,3,FMN,No,Narrow,851.0250a\n"
+                "South,39.5,,7.5,,,,,,,,,851.0500")
+        result = parse_sites(text)
+        first, second = result["sites"]
+        self.assertEqual(first["options"], {
+            "location": {"latitude": "39.5", "longitude": "-94.25", "range": "7.5", "enabled": True},
+            "quick_key": 10, "attenuation": True, "lockout": False, "startup_key": 0,
+            "hold_seconds": 3, "modulation": "NFM",
+        })
+        self.assertEqual(first["edacs_type"], "NARROW")
+        self.assertEqual(first["frequencies"][0]["control_role"], "alternate")
+        self.assertNotIn("options", second)
+        self.assertIn("Row 3, South", result["warnings"][0])
 
     def test_conventional_paste_preserves_modes_and_codes(self):
         source = (

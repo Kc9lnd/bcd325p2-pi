@@ -70,12 +70,19 @@ function rrRenderSites() {
     site.frequencyInput.value = site.frequencies.map(entry => `${entry.mhz}${entry.control ? "c" : ""}`).join(", ");
     frequencyLabel.append("Frequencies (MHz, separated by commas or spaces)", site.frequencyInput);
     site.options = siteOptionFields();
+    populateSiteOptions(site.options, site.optionsFromCsv);
     details.append(summary, nameLabel, frequencyLabel, site.options.fields);
     details.addEventListener("input", rrInvalidate);
     details.addEventListener("change", event => {
       rrInvalidate();
       if ([site.nameInput, site.frequencyInput].includes(event.target)) rrRenderDmr();
     });
+    const reference = describeReferenceSite(site);
+    if (reference) {
+      const source = document.createElement("small");
+      source.textContent = reference;
+      cell.append(source);
+    }
     cell.append(details);
     rows.append(row);
   });
@@ -193,12 +200,13 @@ function rrReadSource(kind, file, pasted) {
     const result = await (await request("rr-parse", {kind, text})).json();
     rrSourceIds[kind] = pasted.trim() ? null : sourceId;
     if (kind === "sites") {
-      rrSites = result.sites;
+      rrSites = result.sites.map(({options, ...site}) => ({...site, optionsFromCsv: options}));
       rrSelectedSites = new Set();
       rrDmrValues.clear();
       rrRenderSites();
       rrRenderDmr();
-      showStatus(rrStatus, `Loaded ${rrSites.length} sites. Select the ones you want to program.`);
+      const notices = result.warning_count ? ` ${referenceSiteWarnings(result)}` : "";
+      showStatus(rrStatus, `Loaded ${rrSites.length} sites. Select the ones you want to program.${notices}`);
     } else {
       rrTalkgroups = result.talkgroups;
       rrSelectedTalkgroups.clear();
@@ -299,12 +307,20 @@ element("rr-preview-button").addEventListener("click", () => {
     const plan = await (await request("rr-preview", {config})).json();
     if (revision !== rrRevision) return;
     const rows = document.createDocumentFragment();
+    const sources = new Map([...rrSelectedSites].map(index => {
+      const site = rrSites[index];
+      return [site.nameInput.value.trim(), site];
+    }));
     for (const site of plan.sites) {
+      const source = sources.get(site.name);
       appendRow(rows, ["Site options", site.name, describeSiteOptions(site.options)]);
+      const reference = describeReferenceSite(source);
+      if (reference) appendRow(rows, ["RadioReference details", site.name, reference]);
       for (const entry of site.frequencies) {
         const adjusted = Number(entry.mhz) !== Number(entry.serial_mhz) ? ` (from ${entry.mhz})` : "";
         const details = entry.lcn == null ? "" : ` · LCN ${entry.lcn} · Color ${entry.color === "SRCH" ? "Search" : entry.color}`;
-        appendRow(rows, ["Site frequency", site.name, `${entry.serial_mhz} MHz${adjusted}${details}`]);
+        const role = referenceControlLabel(source, entry.mhz);
+        appendRow(rows, ["Site frequency", site.name, `${entry.serial_mhz} MHz${adjusted}${details}${role ? ` · ${role}` : ""}`]);
       }
     }
     for (const row of plan.talkgroups) appendRow(rows, ["Talkgroup", row.name, `${row.id} → ${plan.group}`]);

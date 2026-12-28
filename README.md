@@ -226,6 +226,10 @@ Under **Manage scanner memory → Add or edit saved systems → Add a system**, 
 
 The importer adds sites and talkgroups to your selected system. It keeps an existing site with the same scanner name and keeps previously programmed talkgroup IDs. Use **Manage scanner memory** or **DMR sites** for edits to saved rows. To change the destination talkgroup group, enter a new group name or the exact name of an existing group. If your existing system has 500 talkgroup entries, create a new P25 system and select the subset you want. You can use **Import from RadioReference** under **Add a system** to preview a new system.
 
+Both RadioReference site import screens load **Lat**, **Lon**, and **Range** into the editable site settings. Review the range in the scanner's configured distance units. Check **Use location for GPS scanning** if you want the scanner to apply that location, or supply a **GPS Enabled** column. Location data is saved even when GPS scanning is off. Incomplete or invalid GPS data is reported alongside the import.
+
+The preview shows published county, RFSS, site numbers, NAC, and control-channel markers as reference information. The programmer writes all supplied site frequencies and their supported LCN or color-code settings. The P25 One-Frequency NAC can be entered separately as a system setting. Optional CSV columns for quick key, hold time, startup key, modulation, attenuation, and lockout fill the site settings when supplied. EDACS Wide/Narrow can also use an **EDACS Site Type** column.
+
 Known filenames of the form `trs_sites_<id>.csv` and `trs_tg_<id>.csv` must have matching IDs when used together. With pasted or renamed sources, make sure they are from the same system. Download privileges are managed by RadioReference. This workflow uses files or text that you provide and does not request RadioReference credentials.
 
 The importer was tested with sample CSV and tab-separated tables and simulated scanner replies. Writes through this importer still need a test on a physical BCD325P2.

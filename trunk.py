@@ -420,7 +420,8 @@ def wire_location(location):
 
 def has_site_options(site):
     return (site["quick_key"] is not None or site["location"] is not None or
-            site["attenuation"] or site["modulation"] != "AUTO" or site["lockout"])
+            site["attenuation"] or site["modulation"] != "AUTO" or site["lockout"] or
+            site["hold_seconds"] or site["startup_key"] is not None)
 
 
 def set_site(radio, index, site, locked):
@@ -438,6 +439,10 @@ def verify_site(radio, index, site, *, locked, system=None):
         expected[4] = (str(int(locked)), "lockout")
     if site["quick_key"] is not None:
         expected[2] = (str(site["quick_key"]), "quick key")
+    if site["hold_seconds"]:
+        expected[3] = (str(site["hold_seconds"]), "hold time")
+    if site["startup_key"] is not None:
+        expected[16] = (str(site["startup_key"]), "startup key")
     if site["attenuation"]:
         expected[6] = ("1", "attenuation")
     if site["modulation"] != "AUTO":
@@ -451,7 +456,7 @@ def verify_site(radio, index, site, *, locked, system=None):
     reply = radio.ask("SIF", index, minimum=max(expected) + 1)
     for field, (value, label) in expected.items():
         actual = reply[field].strip()
-        if field in (2, 19) and actual.isascii() and actual.isdecimal():
+        if field in (2, 3, 16, 19) and actual.isascii() and actual.isdecimal():
             actual = str(int(actual))
         if actual != value:
             raise ScannerError(f"SIF: {site['name']} did not confirm {label}. "

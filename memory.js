@@ -1438,6 +1438,7 @@ const memCreateLists = {
   talkgroup: element("mem-create-talkgroups"),
 };
 const memCreateSiteOptions = new WeakMap();
+const memCreateReferenceSites = new WeakMap();
 const memCreateFrequencyFormats = {
   EDC: ["Frequency in MHz and LCN (1–30), one pair per line", "851.0125, 1"],
   LTR: ["Frequency in MHz and LCN (1–20), one pair per line", "461.0125, 1"],
@@ -1600,14 +1601,20 @@ function memRenderCreatePreview(type, result) {
     if (result.p25_nac) settings.push(`P25 NAC ${result.p25_nac === "SRCH" ? "Search" : result.p25_nac}`);
     if (result.number_tag != null) settings.push(`Number tag ${result.number_tag}`);
     if (settings.length) appendRow(rows, ["System settings", result.name, settings.join(" · ")]);
-    for (const site of result.sites) {
+    const siteRows = [...memCreateLists.site.children].filter(row => !row.disabled);
+    for (const [index, site] of result.sites.entries()) {
+      const source = memCreateReferenceSites.get(siteRows[index]);
       const options = [describeSiteOptions(site)];
       if (site.edacs_type) options.push(site.edacs_type === "WIDE" ? "EDACS Wide" : "EDACS Narrow");
       appendRow(rows, ["Site settings", site.name, options.join(" · ")]);
+      const reference = describeReferenceSite(source);
+      if (reference) appendRow(rows, ["RadioReference details", site.name, reference]);
       for (const {mhz, serial_mhz, lcn, color} of site.frequencies) {
         const values = [Number(mhz) === Number(serial_mhz) ? `${mhz} MHz` : `${mhz} MHz → ${serial_mhz} MHz sent over USB`];
         if (lcn != null) values.push(`LCN ${lcn}`);
         if (color != null) values.push(`Color code ${color === "SRCH" ? "Search" : color}`);
+        const control = referenceControlLabel(source, mhz);
+        if (control) values.push(control);
         appendRow(rows, ["Site frequency", site.name, values.join(" · ")]);
       }
     }
@@ -1838,6 +1845,15 @@ function memLoadReferenceTrunk(type, siteData, talkData) {
     const row = memAddCreateEntry("site", siteBatch);
     row.elements.namedItem("name").value = site.name;
     row.elements.namedItem("frequencies").value = memReferenceFrequencies(type, site);
+    populateSiteOptions(memCreateSiteOptions.get(row), site.options);
+    if (type === "EDC" && site.edacs_type) row.elements.namedItem("edacs_type").value = site.edacs_type;
+    memCreateReferenceSites.set(row, site);
+    const reference = describeReferenceSite(site);
+    if (reference) {
+      const source = document.createElement("small");
+      source.textContent = reference;
+      row.querySelector("details").before(source);
+    }
   }
   const talkBatch = document.createDocumentFragment();
   for (const item of talkgroups) {
@@ -1856,6 +1872,9 @@ function memLoadReferenceTrunk(type, siteData, talkData) {
   const summary = [`Added ${sites.length} sites and ${talkgroups.length} talkgroups.`];
   const skippedSites = (siteData?.sites.length ?? 0) - sites.length;
   const skippedTalks = (talkData?.talkgroups.length ?? 0) - talkgroups.length;
+  const locations = sites.filter(site => site.options?.location).length;
+  if (locations) summary.push(`Loaded GPS coordinates and range for ${locations} site(s).`);
+  if (siteData?.warning_count) summary.push(referenceSiteWarnings(siteData));
   if (skippedSites) summary.push(`Skipped ${skippedSites} sites with matching names.`);
   if (skippedTalks) summary.push(`Skipped ${skippedTalks} encrypted or duplicate talkgroups.`);
   if (talkData?.skipped_rows.length) summary.push(`Check talkgroup rows ${talkData.skipped_rows.join(", ")} for invalid IDs.`);

@@ -139,7 +139,7 @@ def validate_update(data):
             raise ValueError("Enter a name for the new site")
         site_name = name(raw)
         options = validate_site_options(data.get("site_options", {}))
-        if has_site_options(options) or options["hold_seconds"] or options["startup_key"] is not None:
+        if has_site_options(options):
             site_options = options
     else:
         if "site_options" in data:
