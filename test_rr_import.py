@@ -218,7 +218,7 @@ class RadioReferenceTests(unittest.TestCase):
             ("AST,1,", "AST,2"),
             (",".join(["SIF", "2", "Central", ".", "0", "1", "AUTO", "0", "1", "", "", ".", *[""] * 9]), "SIF,OK"),
             ("SIF,2", "SIF,,Central,.,0,1,AUTO,0,1,,,,,1"),
-            ("ACC,2", "ACC,3"), ("TFQ,3,04510250,7,0,,,,,13", "TFQ,OK"),
+            ("ACC,2", "ACC,3"), ("TFQ,3,04510250,7,,,,,,13", "TFQ,OK"),
             ("TFQ,3", "TFQ,04510250,7,0,0,0,1,2,,,,,4109"),
             ("ACT,9", "ACT,10"), ("TIN,10,Local Fire,1234,0,0" + "," * 9, "TIN,OK"),
             ("TIN,10", "TIN,Local Fire,1234"),

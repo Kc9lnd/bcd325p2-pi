@@ -311,9 +311,19 @@ def set_trunk_options(radio, system, kind, config):
             raise ScannerError("TRN: P25 NAC did not match scanner readback")
 
 
-def program_trunk_frequency(radio, site, item):
+def program_trunk_frequency(radio, site, item, *, system=None, kind=None):
     channel = radio.allocate("ACC", site)
     code = frequency(item["serial_mhz"])
+    if kind == "TRBO":
+        # Reuse the writer used by the memory editor and location profiles.
+        from dmr import write_dmr_frequency
+
+        adjacent_code = None
+        if Decimal(item["mhz"]) != Decimal(item["serial_mhz"]):
+            adjacent_code = f"{int(code) + 1:08d}"
+        fields = (code, str(item["lcn"]), "0", "", "", "", "", str(item["color"]))
+        write_dmr_frequency(radio, channel, system, site, fields, adjacent_code=adjacent_code)
+        return
     radio.set("TFQ", channel, code, item.get("lcn", ""), 0, "", "", "", "", item.get("color", ""))
     reply = radio.ask("TFQ", channel, minimum=11 if "color" in item else 2 if "lcn" in item else 1)
     if reply[0] != code:
@@ -360,7 +370,7 @@ def program_trunk(radio, config):
         set_site(radio, index, site, True)
         verify_site(radio, index, site, locked=True, system=system if kind != "P25S" else None)
         for item in site["frequencies"]:
-            program_trunk_frequency(radio, index, item)
+            program_trunk_frequency(radio, index, item, system=system, kind=kind)
         staged_sites.append((index, site))
 
     for group in config["groups"]:

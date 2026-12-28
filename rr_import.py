@@ -5,12 +5,11 @@ import io
 import re
 import unicodedata
 
-from dmr import row_from_reply
 from memory import containers, content_signature, get_rows, get_system, get_systems, system_summary
-from scanner import ScannerError, frequency, validate_channel_options
+from scanner import ScannerError, validate_channel_options
 from trunk import (
     TRN_FIELD_COUNT, TRN_ID_FORMAT, entries, fields, frequency_entry, integer, label,
-    has_site_options, program_p25, set_site, trunk_id, validate_location, validate_p25, validate_site_options, verify_name, verify_site,
+    has_site_options, program_p25, program_trunk_frequency, set_site, trunk_id, validate_location, validate_p25, validate_site_options, verify_name, verify_site,
 )
 
 MAX_SOURCE_ROWS = 20000
@@ -512,8 +511,7 @@ def add_to_system(radio, system, plan):
         set_site(radio, index, settings, True)
         verify_site(radio, index, settings, locked=True, system=system)
         for row in site["frequencies"]:
-            entry = radio.allocate("ACC", index)
-            write_frequency(radio, entry, row, plan["type"])
+            program_trunk_frequency(radio, index, row, system=system, kind=plan["type"])
         staged.append((index, settings))
 
     if plan["talkgroups"]:
@@ -542,17 +540,3 @@ def add_to_system(radio, system, plan):
             verify_site(radio, index, settings, locked=locked, system=system)
         elif radio.ask("SIF", index, minimum=5)[4] != "0":
             raise ScannerError(f"Site {settings['name']} was saved but the scanner did not confirm it was unlocked")
-
-
-def write_frequency(radio, index, row, mode):
-    code = frequency(row["serial_mhz"])
-    radio.set("TFQ", index, code, row.get("lcn", ""), 0, "", "", "", "", row.get("color", ""))
-    reply = radio.ask("TFQ", index, minimum=11 if mode == "TRBO" else 1)
-    if mode == "TRBO":
-        decoded = row_from_reply(int(index), reply)
-        if decoded["lcn"] != row["lcn"] or decoded["color"] != row["color"]:
-            raise ScannerError(f"TFQ: {row['mhz']} MHz LCN or color code differs from readback")
-    if reply[0] != code:
-        adjacent = re.fullmatch(r"[0-9]{8}", reply[0]) and int(reply[0]) == int(code) + 1
-        if not adjacent or Decimal(row["mhz"]) == Decimal(row["serial_mhz"]):
-            raise ScannerError(f"TFQ: {row['mhz']} MHz differs from readback")

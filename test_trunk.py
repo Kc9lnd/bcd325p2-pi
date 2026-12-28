@@ -170,15 +170,24 @@ class GuidedTrunkTests(unittest.TestCase):
                         if radio.set.call_args.args[0] == "SIF" and radio.set.call_args.args[5] == 0:
                             record[4] = "0"
                     elif command == "TFQ":
-                        return ["04610125", str(lcn), *[""] * 9, "4109" if color == 13 else color]
+                        if kind == "TRBO":
+                            # Older firmware acknowledges a plain color but returns the unset sentinel.
+                            actual = "4351" if radio.set.call_args.args[-1] == "13" else "4109"
+                            return ["04610125", str(lcn), "0", "", "", "1", "2", "", "", "", actual, ""]
+                        return ["04610125", str(lcn), *[""] * 9, color]
                     return record
 
                 radio.ask.side_effect = reply
                 self.assertEqual(program_trunk(radio, config), "1")
                 self.assertEqual(radio.allocate.call_args_list[0].args, ("CSY", kind, 0))
                 writes = {call.args[0]: call.args for call in radio.set.call_args_list}
-                self.assertEqual(writes["TFQ"][2:4], ("04610125", lcn))
-                self.assertEqual(writes["TFQ"][-1], color)
+                frequency_writes = [call.args for call in radio.set.call_args_list if call.args[0] == "TFQ"]
+                if kind == "TRBO":
+                    self.assertEqual([args[2:4] for args in frequency_writes], [("04610125", "4094"), ("", "")])
+                    self.assertEqual([args[-1] for args in frequency_writes], ["13", "100D"])
+                else:
+                    self.assertEqual(writes["TFQ"][2:4], ("04610125", lcn))
+                    self.assertEqual(writes["TFQ"][-1], color)
                 if kind == "P25F":
                     self.assertEqual(writes["TRN"][25], "SRCH")
                 if kind == "EDC":

@@ -52,7 +52,7 @@ def row_from_reply(channel_index, reply, *, preserve_raw_color=False):
     return {"index": channel_index, "mhz": display_mhz(code), "lcn": int(lcn), "color": color}
 
 
-def write_dmr_frequency(radio, index, system, site, fields):
+def write_dmr_frequency(radio, index, system, site, fields, *, adjacent_code=None):
     code, lcn, lockout, _, _, _, _, color = fields
     if color == "SRCH":
         candidates = (color,)
@@ -62,6 +62,7 @@ def write_dmr_frequency(radio, index, system, site, fields):
         encoded = 0x1000 + int(color)
         candidates = (color, f"{encoded:X}", str(encoded))
 
+    allowed_codes = (code, adjacent_code)
     owner = [str(system), str(site)]
     frequency_args = (code, lcn)
     for candidate in candidates:
@@ -73,7 +74,7 @@ def write_dmr_frequency(radio, index, system, site, fields):
         reply = radio.ask("TFQ", index, minimum=11)
         if reply[5:7] != owner:
             raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
-        if reply[0] != code or not reply[1].isdigit() or int(reply[1]) != int(lcn):
+        if reply[0] not in allowed_codes or not reply[1].isdigit() or int(reply[1]) != int(lcn):
             raise ScannerError(f"TFQ: frequency or LCN did not confirm at memory index {index}.")
         frequency_args = ("", "")
         try:
@@ -92,7 +93,7 @@ def write_dmr_frequency(radio, index, system, site, fields):
         if reply[5:7] != owner:
             raise ScannerError(f"TFQ: frequency {index} belongs to a different system or site.")
     saved = row_from_reply(index, reply, preserve_raw_color=True)
-    if (reply[0], str(saved["lcn"]), reply[2], str(saved["color"])) != (code, lcn, lockout, color):
+    if reply[0] not in allowed_codes or (str(saved["lcn"]), reply[2], str(saved["color"])) != (lcn, lockout, color):
         raise ScannerError(f"TFQ: record {index} did not confirm its saved settings.")
 
 
