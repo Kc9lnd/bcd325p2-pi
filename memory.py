@@ -9,7 +9,7 @@ from dmr import row_from_reply, write_dmr_frequency
 from scanner import (AUDIO, CHANNEL_SETTINGS, MODES, TALKGROUP_SETTINGS, Rejected, ScannerError, apply_channel_options,
                      display_mhz, frequency, name, read_channel_options, validate_channel_options)
 from trunk import (NAC, SITE_SET_FIELDS, TRN_FIELD_COUNT, TRN_GROUP_BOUNDS, TRN_ID_FORMAT, TRN_NAC, TRN_PRIORITY,
-                   entries, fields, frequency_entry, integer, p25_nac, set_trunk_options, site_decimal, wire_coordinate)
+                   entries, fields, frequency_entry, integer, p25_nac, set_trunk_options, site_decimal, trunk_id, wire_coordinate)
 
 SYSTEMS = {
     "CNV": "Conventional", "P25S": "P25 Standard", "TRBO": "MotoTRBO DMR",
@@ -25,7 +25,7 @@ CONTAINERS = {
     "EDS": {"sites": ("SIF", "scat_frequency")},
     "LTR": {"sites": ("SIF", "ltr_frequency"), "talkgroups": ("GIN", "other_talkgroup")},
     "P25F": {"sites": ("SIF", "frequency"), "talkgroups": ("GIN", "talkgroup")},
-    "DMR": {"talkgroups": ("GIN", "other_talkgroup")},
+    "DMR": {"sites": ("SIF", "dmr_frequency"), "talkgroups": ("GIN", "other_talkgroup")},
 }
 ROWS = {
     "channel": ("CIN", "ACC", 11, 16, 12, 13),
@@ -118,29 +118,43 @@ def stored_frequency(code):
     return display_mhz(code) if re.fullmatch(r"[0-9]{8}", code) else None
 
 
-def row_summary(key, data, kind, *, hex_ids=False):
+def row_summary(key, data, kind, *, hex_ids=False, system_type=None):
     if kind == "dmr_frequency":
         return dict(row_from_reply(key, data), locked=data[2] == "1")
     if kind.endswith("frequency"):
         result = {"index": key, "mhz": stored_frequency(data[0]), "locked": data[2] == "1"}
         if kind in ("edacs_frequency", "ltr_frequency") and data[1].isdigit():
             result["lcn"] = int(data[1])
-        if kind == "scat_frequency" and re.fullmatch(r"[+-]?[0-3]", data[9]):
-            result["volume_offset"] = int(data[9])
+        if kind == "scat_frequency":
+            if re.fullmatch(r"[+-]?[0-3]", data[9]):
+                result["volume_offset"] = int(data[9])
+            if data[8].strip().upper() == "NONE" or re.fullmatch(r"[0-9]{1,3}", data[8].strip()):
+                result["number_tag"] = data[8].strip().lower()
+        if len(data) > 7 and data[7] in ("0", "1") and kind != "dmr_frequency":
+            result["recording"] = data[7] == "1"
         return result
     if kind == "channel":
         return {"index": key, "name": data[0].strip(), "mhz": stored_frequency(data[1]),
                 "modulation": data[2], "audio": AUDIO_FROM_WIRE.get(data[15]),
-                "locked": data[5] == "1", "priority": data[6] == "1", **read_channel_options(data)}
+                "locked": data[5] == "1", "priority": data[6] == "1", **read_channel_options(data),
+                **({"recording": data[14] == "1"} if data[14] in ("0", "1") else {})}
     wire_id = data[1].strip()
     valid_id = re.fullmatch(r"[0-9A-Fa-f]{1,4}" if hex_ids else r"[0-9]+", wire_id)
     talkgroup = int(wire_id, 16 if hex_ids else 10) if valid_id else None
+    if system_type == "LTR":
+        talkgroup = wire_id
+    if system_type == "EDC" and (afs := re.fullmatch(r"([0-9]{1,2})-([0-7]{3})", wire_id)):
+        talkgroup = int(afs[1]) * 128 + int(afs[2], 8)
     result = {"index": key, "name": data[0].strip(), "id": talkgroup, "wire_id": wire_id,
               "locked": data[2] == "1", "priority": data[3] == "1"}
-    if kind == "talkgroup":
-        if len(data) > 11 and data[11] in AUDIO_FROM_WIRE:
+    if kind.endswith("talkgroup"):
+        if system_type in (None, "MOT") and len(data) > 11 and data[11] in AUDIO_FROM_WIRE:
             result["audio"] = AUDIO_FROM_WIRE[data[11]]
         result.update(read_channel_options(data, TALKGROUP_SETTINGS))
+        if len(data) > 10 and data[10] in ("0", "1"):
+            result["recording"] = data[10] == "1"
+        if len(data) > 16 and data[16] in ("ANY", "1", "2"):
+            result["tdma_slot"] = data[16]
     return result
 
 
@@ -149,31 +163,55 @@ def is_hex(radio, selected, kind):
 
 
 # Reply positions and SET argument counts (excluding the memory index).
+LOCATION_FIELDS = {"latitude": 90, "longitude": 180, "range": 125, "gps_enabled": None}
 DETAIL_FIELDS = {
-    "SIN": (21, {"quick_key": (2, 99), "locked": (4, None)}),
+    "SIN": (21, {"name": (1, None), "quick_key": (2, 99), "hold_seconds": (3, 255),
+                 "locked": (4, None), "delay_seconds": (5, None), "startup_key": (16, 9),
+                 "system_recording": (17, None), "number_tag": (22, 999),
+                 "analog_agc": (23, None), "digital_agc": (24, None), "digital_wait_ms": (25, None)}),
     "SIF": (SITE_SET_FIELDS, {
-        "quick_key": (2, 99), "locked": (4, None), "attenuation": (6, None),
+        "name": (1, None), "quick_key": (2, 99), "locked": (4, None), "attenuation": (6, None),
         "modulation": (5, None), "hold_seconds": (3, 255), "startup_key": (16, 9),
-        "latitude": (17, 90), "longitude": (18, 180), "range": (19, 125),
-        "gps_enabled": (20, None), "motorola_band": (22, None), "edacs_type": (23, None),
+        **{field: (position, maximum) for position, (field, maximum) in enumerate(LOCATION_FIELDS.items(), 17)},
+        "motorola_band": (22, None), "edacs_type": (23, None), "digital_wait_ms": (24, None),
     }),
-    "GIN": (7, {"quick_key": (2, 9), "locked": (3, None)}),
-    "TRN": (25, {"id_mode": (0, None), "p25_nac": (TRN_NAC, None),
+    "GIN": (7, {"name": (1, None), "quick_key": (2, 9), "locked": (3, None),
+                **{field: (position, maximum) for position, (field, maximum) in enumerate(LOCATION_FIELDS.items(), 10)}}),
+    "TRN": (25, {"id_mode": (0, None), "status_bit": (1, None), "end_code": (2, None),
+                 "edacs_id_format": (3, None), "emergency_tone": (6, None), "emergency_level": (7, None),
+                 "fleet_map": (8, None), "custom_fleet_map": (9, None), "trunk_id_format": (24, None),
+                 "emergency_color": (25, None), "emergency_pattern": (26, None),
+                 "p25_nac": (TRN_NAC, None), "dmr_color": (TRN_NAC, None),
                  "priority_id_scan": (TRN_PRIORITY, None)}),
 }
 
-
-# SIF writes omit the list pointers and sequence number returned by reads.
-SITE_WRITE_POSITIONS = {
-    "quick_key": 1, "hold_seconds": 2, "locked": 3, "modulation": 4, "attenuation": 5,
-    "startup_key": 9, "latitude": 10, "longitude": 11, "range": 12, "gps_enabled": 13, "motorola_band": 15, "edacs_type": 16,
+# Read replies include list links that the write commands omit.
+DETAIL_WRITE_POSITIONS = {
+    "SIN": {"startup_key": 10, "system_recording": 11, "number_tag": 17,
+            "analog_agc": 18, "digital_agc": 19, "digital_wait_ms": 20},
+    "SIF": {"startup_key": 9, "latitude": 10, "longitude": 11, "range": 12, "gps_enabled": 13,
+            "motorola_band": 15, "edacs_type": 16, "digital_wait_ms": 17},
+    "GIN": {"latitude": 3, "longitude": 4, "range": 5, "gps_enabled": 6},
+    # NAC and priority use the offsets verified by existing scanner writes.
+    "TRN": {"trunk_id_format": 20, "emergency_color": 21, "emergency_pattern": 22,
+            "p25_nac": 23, "dmr_color": 23, "priority_id_scan": 24},
 }
 COORDINATES = {"latitude": (2, "NS"), "longitude": (3, "EW")}
 DETAIL_CHOICES = {
     "modulation": ("AUTO", "FM", "NFM"),
     "motorola_band": ("STD", "SPL", "CUSTOM"),
     "edacs_type": ("WIDE", "NARROW"),
+    "delay_seconds": ("-10", "-5", "-2", "0", "1", "2", "5", "10", "30"),
+    "digital_wait_ms": tuple(str(value) for value in range(0, 1001, 100)),
+    "system_recording": ("0", "1", "2"),
+    "end_code": ("0", "1", "2"), "edacs_id_format": ("0", "1"), "trunk_id_format": ("0", "1"),
+    "emergency_tone": tuple(map(str, range(10))),
+    "emergency_level": (*map(str, range(16)), "255"),
+    "emergency_color": ("OFF", "BLUE", "RED", "MAGENTA", "GREEN", "CYAN", "YELLOW", "WHITE"),
+    "emergency_pattern": ("0", "1", "2"),
+    "fleet_map": tuple(map(str, range(17))),
 }
+DETAIL_FLAGS = {"locked", "attenuation", "gps_enabled", "priority_id_scan", "analog_agc", "digital_agc", "status_bit"}
 
 
 def read_coordinate(raw, field, maximum):
@@ -196,7 +234,21 @@ def read_details(command, record):
         if position >= len(record):
             continue
         raw = record[position].strip()
-        if field in ("quick_key", "startup_key"):
+        if field == "name":
+            if raw:
+                result[field] = raw
+        elif field == "number_tag":
+            if raw.upper() == "NONE":
+                result[field] = "none"
+            elif re.fullmatch(r"[0-9]{1,3}", raw):
+                result[field] = str(int(raw))
+        elif field == "custom_fleet_map":
+            if re.fullmatch(r"[0-9A-E]{8}", raw):
+                result[field] = raw
+        elif field == "dmr_color":
+            if re.fullmatch(r"(?:100[0-9A-F]|SRCH)", raw):
+                result[field] = raw
+        elif field in ("quick_key", "startup_key"):
             if raw == ".":
                 result[field] = "none"
             elif re.fullmatch(r"[0-9]{1,2}", raw) and int(raw) <= maximum:
@@ -219,19 +271,36 @@ def read_details(command, record):
             raw = raw.upper()
             if NAC.fullmatch(raw):
                 result[field] = raw if raw == "SRCH" else raw.zfill(3)
-        elif raw in ("0", "1"):
+        elif (field in DETAIL_FLAGS or field == "id_mode") and raw in ("0", "1"):
             result[field] = ("ID Search" if raw == "1" else "ID Scan") if field == "id_mode" else raw == "1"
     return result
 
 
-def details_target(radio, selected, system_record):
+def available_details(command, current, system_type):
+    result = read_details(command, current)
+    if command == "TRN":
+        if system_type != "P25F":
+            result.pop("p25_nac", None)
+        if system_type != "DMR":
+            result.pop("dmr_color", None)
+        if system_type not in ("P25S", "MOT"):
+            result.pop("priority_id_scan", None)
+    if command == "SIF" and system_type == "EDS":
+        result.pop("name", None)
+    if "gps_enabled" in result:
+        for field in LOCATION_FIELDS:
+            result.setdefault(field, None)
+    return result
+
+
+def details_target(radio, selected, system_record, *, system_only=False):
     system = selected["system"]
     if "container" in selected:
         key, record, _ = get_item(containers(radio, system, system_record, selected["section"]),
                                   selected["container"], "group or site")
         command = CONTAINERS[system_record[0]][selected["section"]][0]
         return command, key, record
-    if system_record[0] in ("CNV", "EDS"):
+    if system_only or system_record[0] in ("CNV", "EDS"):
         return "SIN", system, system_record
     return "TRN", system, radio.ask("TRN", system, minimum=TRN_FIELD_COUNT)
 
@@ -244,22 +313,30 @@ def checked_key(value, field, maximum):
     return str(int(value))
 
 
-def prepare_details(radio, selected, record, values):
-    if "row" in selected:
+def prepare_details(radio, selected, record, values, *, system_only=False):
+    if "row" in selected or (system_only and set(selected) != {"system"}):
         raise ValueError("Choose a saved system, site, or group")
-    command, key, current = details_target(radio, selected, record)
-    before = read_details(command, current)
-    if record[0] != "P25F":
-        before.pop("p25_nac", None)
-    if record[0] not in ("P25S", "MOT"):
-        before.pop("priority_id_scan", None)
+    command, key, current = details_target(radio, selected, record, system_only=system_only)
+    before = available_details(command, current, record[0])
     fields(values, "Settings", (), before)
     after = {}
     for field, value in values.items():
         maximum = DETAIL_FIELDS[command][1][field][1]
         if field in ("quick_key", "startup_key"):
             value = checked_key(value, field, maximum)
-        elif field in ("locked", "attenuation", "gps_enabled", "priority_id_scan"):
+        elif field == "name":
+            value = checked_name(value)
+        elif field == "number_tag":
+            if value != "none":
+                value = validate_channel_options({"number_tag": value}, "all")["number_tag"]
+        elif field == "custom_fleet_map":
+            if not isinstance(value, str) or not re.fullmatch(r"[0-9A-Ea-e]{8}", value):
+                raise ValueError("Enter eight Motorola fleet map codes from 0 to E")
+            value = value.upper()
+        elif field == "dmr_color":
+            if not isinstance(value, str) or not re.fullmatch(r"(?:100[0-9A-F]|SRCH)", value):
+                raise ValueError("Choose a DMR color code or Search")
+        elif field in DETAIL_FLAGS:
             value = checked_boolean(value)
         elif field in COORDINATES:
             decimal = site_decimal(value, field, maximum)
@@ -280,6 +357,11 @@ def prepare_details(radio, selected, record, values):
             raise ValueError("Choose ID Scan or ID Search")
         if value != before[field]:
             after[field] = value
+    location = {**before, **after}
+    if after.keys() & LOCATION_FIELDS.keys() and (
+            location.get("gps_enabled") or after.keys() & {"latitude", "longitude", "range"}):
+        if any(location.get(field) is None for field in ("latitude", "longitude", "range")):
+            raise ValueError("Enter latitude, longitude, and range together")
     if not after:
         raise ValueError("Change at least one setting")
     return {"action": "save-details", "command": command, "index": key, "system": record[1],
@@ -298,19 +380,17 @@ def save_details(radio, plan):
         args[:7] = site[1:8]
         args[9] = site[16]
     for field, value in plan["after"].items():
-        position = positions[field][0] - (command != "TRN")
-        if command == "SIF":
-            position = SITE_WRITE_POSITIONS[field]
+        position = DETAIL_WRITE_POSITIONS[command].get(field, positions[field][0] - (command != "TRN"))
         if field in ("quick_key", "startup_key"):
             args[position] = "." if value == "none" else value
         elif field in COORDINATES:
             args[position] = wire_coordinate(value, *COORDINATES[field])
         elif field == "range":
             args[position] = int(value * 2)
-        elif field == "p25_nac":
-            args[23] = value
-        elif field == "priority_id_scan":
-            args[24] = int(value)
+        elif field == "number_tag":
+            args[position] = "NONE" if value == "none" else value
+        elif field in ("name", "custom_fleet_map", "p25_nac", "dmr_color"):
+            args[position] = value
         elif field in DETAIL_CHOICES:
             args[position] = value
         elif field == "id_mode":
@@ -409,13 +489,16 @@ def read_memory(radio, selected=None, overview=False):
         result["system"]["details"] = {}
         return result
     if "section" not in selected:
-        command, _, detail_record = details_target(radio, selected, data)
-        details = read_details(command, detail_record)
-        if data[0] != "P25F":
-            details.pop("p25_nac", None)
-        if data[0] not in ("P25S", "MOT"):
-            details.pop("priority_id_scan", None)
-        result["system"]["details"] = details
+        result["system"]["details"] = {}
+        if not result["system"]["protected"]:
+            result["system"]["details"] = available_details("SIN", data, data[0])
+            try:
+                command, _, detail_record = details_target(radio, selected, data)
+            except Rejected:
+                result["system"]["trunk_unavailable"] = True
+            else:
+                if command == "TRN":
+                    result["system"]["trunk_details"] = available_details(command, detail_record, data[0])
         return result
     section = selected["section"]
     choices = list(containers(radio, system, data, section))
@@ -430,9 +513,9 @@ def read_memory(radio, selected=None, overview=False):
     key, container, kind = get_item(choices, selected["container"], "group or site")
     hex_ids = is_hex(radio, selected, kind)
     result["container"] = {"index": key, "name": container[1], "kind": kind,
-                           "details": read_details(CONTAINERS[data[0]][section][0], container),
+                           "details": available_details(CONTAINERS[data[0]][section][0], container, data[0]),
                            "band_plan": data[0] in ("P25S", "MOT") and section == "sites",
-                           "rows": [row_summary(row, info, kind, hex_ids=hex_ids)
+                           "rows": [row_summary(row, info, kind, hex_ids=hex_ids, system_type=data[0])
                                     for row, info in get_rows(radio, system, key, container, kind)]}
     return result
 
@@ -480,7 +563,7 @@ def delete_plan(radio, selected, record):
 
 def validate_operation(data):
     fields(data, "Operation", ("action", "selection"), ("values",))
-    if data["action"] not in ("delete", "delete-channels", "delete-frequencies", "rename", "save-row", "save-details", "save-band-plan", "save-site-keys", "copy-rows", "copy-groups", "copy-sites"):
+    if data["action"] not in ("delete", "delete-channels", "delete-frequencies", "rename", "save-row", "save-details", "save-system-details", "save-band-plan", "save-site-keys", "copy-rows", "copy-groups", "copy-sites"):
         raise ValueError("Unknown memory operation")
     result = {"action": data["action"], "selection": selector(data["selection"])}
     if result["action"] == "delete-frequencies":
@@ -865,7 +948,7 @@ def copy_site_selection(radio, operation, source):
     target_id = options.get("system")
     new_name = options.get("new_system")
     quick_key = options.get("site_quick_key")
-    if source_id == target_id or source[0] == "EDS" or "sites" not in CONTAINERS[source[0]]:
+    if source_id == target_id or source[0] in ("EDS", "DMR") or "sites" not in CONTAINERS[source[0]]:
         raise ValueError("Choose a destination of the same system type that supports adding sites")
     if new_name is not None:
         if any(record[1].strip().casefold() == new_name.casefold() for _, record in radio.systems()):
@@ -1074,8 +1157,9 @@ def prepare_operation(radio, operation):
         return frequency_delete_plan(radio, selected, record, operation["values"]["rows"])
     if action == "save-band-plan":
         return prepare_band_plan(radio, selected, record, operation["values"])
-    if action == "save-details":
-        return prepare_details(radio, selected, record, operation["values"])
+    if action in ("save-details", "save-system-details"):
+        return prepare_details(radio, selected, record, operation["values"],
+                               system_only=action == "save-system-details")
     if action == "rename":
         fields(operation["values"], "Rename", ("name",), ())
         new_name = checked_name(operation["values"]["name"])
@@ -1114,25 +1198,28 @@ def prepare_row(radio, selected, record, values):
     system = selected["system"]
     key, container, kind = get_item(containers(radio, system, record, selected["section"]),
                                     selected["container"], "group or site")
-    if kind in ("dmr_frequency", "dmr_talkgroup", "other_talkgroup"):
-        raise ValueError("Use the DMR sites screen to edit DMR site frequencies")
     rows = list(get_rows(radio, system, key, container, kind))
     previous = get_item(rows, selected["row"], "row") if "row" in selected else None
     hex_ids = is_hex(radio, selected, kind)
-    before = row_summary(*previous, kind, hex_ids=hex_ids) if previous else None
+    system_type = record[0]
+    edacs_afs = kind == "other_talkgroup" and system_type == "EDC" and (
+        radio.ask("TRN", system, minimum=4)[3] == "1")
+    before = row_summary(*previous, kind, hex_ids=hex_ids, system_type=system_type) if previous else None
     if kind == "scat_frequency" and (before is None or "volume_offset" not in before):
         raise ValueError("Choose a saved SCAT frequency that reports its volume offset")
     required = {"frequency": ("mhz", "locked"),
+                "dmr_frequency": ("mhz", "locked", "lcn", "color"),
                 "edacs_frequency": ("mhz", "locked", "lcn"),
                 "ltr_frequency": ("mhz", "locked", "lcn"),
                 "scat_frequency": ("mhz", "locked", "volume_offset"),
                 "channel": ("name", "mhz", "modulation", "audio", "locked", "priority"),
-                "talkgroup": ("name", "id", "locked", "priority")}[kind]
+                **{key: ("name", "id", "locked", "priority") for key in ROWS if key.endswith("talkgroup")}}[kind]
     optional = CHANNEL_OPTION_FIELDS if kind == "channel" else set()
-    if kind == "talkgroup":
+    if kind.endswith("talkgroup"):
         optional = set(TALKGROUP_SETTINGS)
         if record[0] == "MOT":
             optional.add("audio")
+    optional |= {"recording", "tdma_slot", "number_tag"} & (before or {}).keys()
     fields(values, "Row", required, optional)
     after = {}
     for field in required:
@@ -1150,27 +1237,42 @@ def prepare_row(radio, selected, record, values):
                 raise ValueError("Choose an audio type")
             after[field] = value
         elif field == "lcn":
-            after[field] = integer(value, "LCN", 1, 30 if kind == "edacs_frequency" else 20)
+            low, high = {"dmr_frequency": (0, 4094), "edacs_frequency": (1, 30), "ltr_frequency": (1, 20)}[kind]
+            after[field] = integer(value, "LCN", low, high)
+        elif field == "color":
+            after[field] = value if value == "SRCH" else integer(value, "Color code", 0, 15)
         elif field == "volume_offset":
             after[field] = integer(value, "Volume offset", -3, 3)
         elif field == "id":
-            after[field] = integer(value, "Talkgroup ID", 1, 65535)
+            after[field] = trunk_id(value, system_type)
         else:
             after[field] = checked_boolean(value)
     if kind == "channel":
         after.update(validate_channel_options({key: values[key] for key in optional & values.keys()}, after["audio"]))
-    elif kind == "talkgroup":
+    elif kind.endswith("talkgroup"):
         after.update(validate_channel_options({key: values[key] for key in TALKGROUP_SETTINGS.keys() & values.keys()}, "all"))
         if "audio" in values:
             if not isinstance(values["audio"], str) or values["audio"] not in AUDIO:
                 raise ValueError("Choose an audio type")
             after["audio"] = values["audio"]
+    if "recording" in values:
+        after["recording"] = checked_boolean(values["recording"])
+    if "tdma_slot" in values:
+        if values["tdma_slot"] not in ("ANY", "1", "2"):
+            raise ValueError("Choose Any, Slot 1, or Slot 2")
+        after["tdma_slot"] = values["tdma_slot"]
+    if kind == "scat_frequency" and "number_tag" in values:
+        after.update(validate_channel_options({"number_tag": values["number_tag"]}, "all"))
+    if kind == "dmr_frequency":
+        existing = [row_from_reply(index, data) for index, data in rows if previous is None or index != previous[0]]
+        if any(row["mhz"] == after["mhz"] or (after["lcn"] and row["lcn"] == after["lcn"]) for row in existing):
+            raise ValueError("A frequency or LCN with this value already exists at this site")
     if before and all(before.get(key) == value for key, value in after.items()):
         raise ValueError("Change at least one value")
     return {"action": "save-row", "system": record[1], "system_index": system,
             "kind": kind, "container": container[1], "container_index": key,
             "index": previous[0] if previous else None, "hex_ids": hex_ids,
-            "before": before, "after": after,
+            "before": before, "after": after, "system_type": system_type, "edacs_afs": edacs_afs,
             "signature": content_signature([selected, record[0:2], container, previous])}
 
 
@@ -1342,11 +1444,17 @@ def save_row(radio, plan):
         value = after[field]
         return "" if field in before and before[field] == value else transform(value)
 
+    recording = changed("recording", int) if "recording" in after else ""
+    if kind == "dmr_frequency":
+        fields = (frequency(after["mhz"]), str(after["lcn"]), str(int(after["locked"])), "", "", "", "", str(after["color"]))
+        write_dmr_frequency(radio, key, plan["system_index"], plan["container_index"], fields)
+        return
     if kind.endswith("frequency"):
         lcn = changed("lcn") if "lcn" in after else ""
         volume = changed("volume_offset") if "volume_offset" in after else ""
+        tag = changed("number_tag", lambda value: value.upper()) if "number_tag" in after else ""
         radio.set(command, key, changed("mhz", frequency), lcn, changed("locked", int),
-                  "", "", volume, "", "")
+                  recording, tag, volume, "", "")
     elif kind == "channel":
         args = [changed("name"), changed("mhz", frequency), changed("modulation"),
                 "", "", changed("locked", int), changed("priority", int), "", "", "", "",
@@ -1355,14 +1463,26 @@ def save_row(radio, plan):
                                      if field in CHANNEL_OPTION_FIELDS and before.get(field) != value})
         radio.set(command, key, *args)
     else:
-        to_wire = (lambda value: f"{value:X}") if plan["hex_ids"] else str
+        def to_wire(value):
+            if plan["hex_ids"]:
+                return f"{value:X}"
+            if plan["edacs_afs"]:
+                return f"{value // 128:02d}-{value % 128:03o}"
+            return str(value)
+
         audio = changed("audio", AUDIO.__getitem__) if "audio" in after else ""
+        slot = changed("tdma_slot") if "tdma_slot" in after else ""
         args = [changed("name"), changed("id", to_wire), changed("locked", int),
-                changed("priority", int), "", "", "", audio, "", "", "", "", ""]
+                changed("priority", int), "", "", recording, audio, "", "", "", "", slot]
         apply_channel_options(args, {field: value for field, value in after.items()
                                      if field in TALKGROUP_SETTINGS and before.get(field) != value}, TALKGROUP_SETTINGS)
         radio.set(command, key, *args)
-    result = row_summary(int(key), radio.ask(command, key, minimum=minimum), kind, hex_ids=plan["hex_ids"])
+    if "tdma_slot" in after:
+        minimum = max(minimum, 17)
+    elif "recording" in after:
+        minimum = max(minimum, 11 if kind.endswith("talkgroup") else 8)
+    result = row_summary(int(key), radio.ask(command, key, minimum=minimum), kind,
+                         hex_ids=plan["hex_ids"], system_type=plan["system_type"])
     if kind == "channel" and after["modulation"] == "AUTO" and result["modulation"] in MODES:
         result["modulation"] = "AUTO"
     if any(result.get(field) != value for field, value in after.items()):

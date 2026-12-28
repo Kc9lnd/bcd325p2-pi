@@ -292,6 +292,10 @@ Select **Preview new system**, then **Write new system to scanner** to save it. 
 
 Open **Manage scanner memory** and select **Read saved systems**. Choose a system to see its saved type below the picker, then choose a site or group to browse. Names, memory indices, and assigned quick keys help distinguish duplicates. The scanner assigns the type when it creates a system. Use **Add a system with a different type** to start adding a separate system. For an EDACS Wide/Narrow system, the site mode is editable under **Edit site settings**.
 
+Open **Edit system settings** for the name, hold and delay times, startup key, number tag, audio AGC, digital waiting time, and other settings reported by the scanner. **Edit trunk options** opens ID Scan or ID Search and the applicable protocol settings. Under **Browse**, open a site or group to edit its name, GPS coordinates and range, quick key, or any other settings the scanner reports. Each preview shows the saved and proposed values, and the app checks the scanner's readback after saving.
+
+RadioReference county names, RFSS and site IDs, and published P25 Standard site NACs identify the source record in the import preview. These are CSV reference fields and do not have editable slots in the scanner's saved site record. To edit a supported system-wide NAC, open **Edit trunk options** on a P25 One Frequency system. Protected memory is read-only.
+
 Selecting a conventional system loads **All channels**, with the group and frequency shown for each channel. Select **Edit channel** to open its editor. To remove several channels, select their checkboxes and use **Preview channel deletion**. The selection can include channels from different groups in the same system. Review the names and indices before confirming.
 
 Selecting a trunked system with sites loads **All sites**. Choose **Open site** to see its saved frequencies and access the site settings. Use **Refresh list** to read the current channel or site list again.
@@ -352,12 +356,13 @@ When you edit a system, site, or group quick key, the dropdown marks keys as **F
 | --- | --- |
 | P25 Standard | **Edit band plan** for 16 slots with base frequency and spacing. |
 | Motorola | Select **Custom** in **Edit site settings**, then use **Edit band plan** for six slots with lower and upper frequencies, spacing, and offset. |
-| P25 One Frequency | **Edit system settings** for the P25 NAC. Use Search or a three-digit hexadecimal value. |
+| P25 One Frequency | **Edit trunk options** for the P25 NAC. Use Search or a three-digit hexadecimal value. |
 | EDACS | **Edit site settings** for Wide or Narrow. **Edit** a site frequency to change its LCN. |
 | EDACS SCAT | **Edit** a saved frequency to change its volume offset when reported by the scanner. |
-| LTR | **Edit** a site frequency to change its LCN. |
+| LTR | **Edit** a site frequency to change its LCN, or edit a talkgroup using its area-home repeater-group ID. |
+| MotoTRBO / DMR One Frequency | **Edit** a site frequency to change its frequency, LCN, or color code. Edit saved talkgroups and their reported options, including TDMA slot when available. |
 
-The site editor shows settings reported by the scanner for that site. The trunking protocol is chosen at system creation. NXDN editing and direct DMR talkgroup editing remain outside this release.
+The site editor shows settings reported by the scanner for that site. The trunking protocol is chosen at system creation. NXDN editing remains outside this release.
 
 ## Fire Tone-Out and weather alerts
 

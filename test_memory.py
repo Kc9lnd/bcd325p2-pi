@@ -529,7 +529,7 @@ class MemoryTests(unittest.TestCase):
         ])
         radio.systems = Mock(return_value=[(1, system_record("P25S", "MARRS"))])
         selection = {"system": 1}
-        self.assertEqual(read_memory(radio, selection)["system"]["details"], {"id_mode": "ID Scan"})
+        self.assertEqual(read_memory(radio, selection)["system"]["trunk_details"], {"id_mode": "ID Scan"})
         operation = validate_operation({"action": "save-details", "selection": selection,
                                         "values": {"id_mode": "ID Search"}})
         plan = prepare_operation(radio, operation)
@@ -553,7 +553,7 @@ class MemoryTests(unittest.TestCase):
         result = read_memory(radio, selection)
         self.assertTrue(result["containers"][0]["locked"])
         self.assertEqual(result["container"]["details"], {
-            "quick_key": "none", "locked": True, "attenuation": False,
+            "name": "North", "quick_key": "none", "locked": True, "attenuation": False,
             "hold_seconds": 0, "startup_key": "none",
         })
         operation = validate_operation({"action": "save-details", "selection": selection,
@@ -645,6 +645,77 @@ class MemoryTests(unittest.TestCase):
                                         "selection": {"system": 1, "section": "sites", "container": 2, "row": 3},
                                         "values": {"mhz": "851.0250", "locked": False, "volume_offset": -2}})
         plan = prepare_operation(radio, operation)
+        self.assertEqual(apply_operation(radio, operation, plan)["action"], "save-row")
+
+    def test_trunked_system_general_settings_use_sin_positions(self):
+        record = system_record("P25S", "Metro")
+        record[5], record[22], record[24], record[25] = "2", "NONE", "0", "400"
+        after = record.copy()
+        after[5], after[22], after[24], after[25] = "-5", "42", "1", "500"
+        args = [""] * 21
+        args[4], args[17], args[19], args[20] = "-5", "42", "1", "500"
+        radio = self.use_radio([
+            ("SIN,1," + ",".join(args), "SIN,OK"),
+            ("SIN,1", "SIN," + ",".join(after)),
+        ])
+        radio.systems = Mock(return_value=[(1, record)])
+        operation = validate_operation({"action": "save-system-details", "selection": {"system": 1},
+                                        "values": {"delay_seconds": "-5", "number_tag": "42",
+                                                   "digital_agc": True, "digital_wait_ms": "500"}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["before"]["number_tag"], "none")
+        self.assertEqual(apply_operation(radio, operation, plan)["title"], "Metro")
+
+    def test_group_gps_can_be_initialized_and_verified(self):
+        group = "GIN,C,Weather,.,0,0,0,1,0,0,1,,,,0"
+        saved = "GIN,C,Weather,.,0,0,0,1,0,0,1,39300000N,094150000W,15,1"
+        radio = self.use_radio([("GIN,2", group)] * 2 + [
+            ("GIN,2,,,,39300000N,094150000W,15,1", "GIN,OK"), ("GIN,2", saved),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("CNV", "Weather"))])
+        operation = validate_operation({"action": "save-details",
+                                        "selection": {"system": 1, "section": "channels", "container": 2},
+                                        "values": {"latitude": "39.5", "longitude": "-94.25",
+                                                   "range": 7.5, "gps_enabled": True}})
+        plan = prepare_operation(radio, operation)
+        self.assertIsNone(plan["before"]["latitude"])
+        self.assertEqual(apply_operation(radio, operation, plan)["title"], "Weather")
+
+    def test_dmr_frequency_edit_uses_verified_color_code_write(self):
+        site = ("SIF,2", site_reply())
+        row = ("TFQ,3", site_frequency())
+        updated = site_frequency().replace(",5,0,", ",7,0,").replace("4111", "4109")
+        radio = self.use_radio([site, row] * 2 + [
+            ("TFQ,3,04510250,7,,,,,,13", "TFQ,OK"), ("TFQ,3", updated),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("DMR", "Local DMR"))])
+        operation = validate_operation({"action": "save-row",
+            "selection": {"system": 1, "section": "sites", "container": 2, "row": 3},
+            "values": {"mhz": "451.0250", "lcn": 7, "color": 13, "locked": False}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["before"]["color"], 15)
+        self.assertEqual(apply_operation(radio, operation, plan)["action"], "save-row")
+
+    def test_dmr_talkgroup_id_and_slot_edit_are_verified(self):
+        group = ("GIN,2", "GIN,T,Local,.,0,0,0,1,3,3,1")
+        before = ["Dispatch", "70001", "0", "0", "0", "0", "0", "0", "1", "2",
+                  "", "", "NONE", "OFF", "0", "0", "ANY"]
+        saved = before.copy()
+        saved[1], saved[16] = "70002", "2"
+        args = [""] * 13
+        args[1], args[12] = "70002", "2"
+        trunk = [""] * 29
+        trunk[20:22] = ["2", "2"]
+        target = [("TRN,1", "TRN," + ",".join(trunk)), group, ("TIN,3", "TIN," + ",".join(before))]
+        radio = self.use_radio(target * 2 + [
+            ("TIN,3," + ",".join(args), "TIN,OK"), ("TIN,3", "TIN," + ",".join(saved)),
+        ])
+        radio.systems = Mock(return_value=[(1, system_record("TRBO", "Local DMR"))])
+        operation = validate_operation({"action": "save-row",
+            "selection": {"system": 1, "section": "talkgroups", "container": 2, "row": 3},
+            "values": {"name": "Dispatch", "id": 70002, "locked": False, "priority": False, "tdma_slot": "2"}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["before"]["id"], 70001)
         self.assertEqual(apply_operation(radio, operation, plan)["action"], "save-row")
 
     def test_p25_one_frequency_nac_uses_system_command(self):

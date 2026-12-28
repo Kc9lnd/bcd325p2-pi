@@ -27,7 +27,14 @@ const memFieldNames = {name: "Name", mhz: "Frequency (MHz)", id: "Talkgroup ID",
   quick_key: "Quick key", id_mode: "Talkgroup mode", modulation: "Modulation", audio: "Audio type", locked: "Locked out", priority: "Priority",
   latitude: "Latitude", longitude: "Longitude", range: "GPS range (scanner units)",
   gps_enabled: "Use GPS location", attenuation: "Attenuation", hold_seconds: "Hold time (seconds)",
-  startup_key: "Startup key", motorola_band: "Motorola band plan", edacs_type: "EDACS site type",
+  startup_key: "Startup key", delay_seconds: "Delay (seconds)", digital_wait_ms: "Digital waiting time (ms)",
+  analog_agc: "Analog AGC", digital_agc: "Digital AGC", system_recording: "Tape out", recording: "Tape out", tdma_slot: "TDMA slot",
+  status_bit: "Motorola status bit", end_code: "Motorola end code", edacs_id_format: "EDACS ID format",
+  trunk_id_format: "Talkgroup ID display", emergency_tone: "Emergency alert tone",
+  emergency_level: "Emergency alert level", emergency_color: "Emergency alert light",
+  emergency_pattern: "Emergency alert light pattern", fleet_map: "Motorola fleet map",
+  custom_fleet_map: "Custom fleet map (eight hex codes)", color: "Color code", dmr_color: "System color code",
+  motorola_band: "Motorola band plan", edacs_type: "EDACS site type",
   analog_tone: "CTCSS/DCS", tone_lockout: "Lock out this tone or code", digital_code: "Digital code",
   number_tag: "Number tag", priority_id_scan: "Priority ID Scan",
   alert_tone: "Alert tone", alert_level: "Alert level", alert_color: "Alert light", alert_pattern: "Alert light pattern", p25_nac: "P25 NAC (Search or hex)", lcn: "Logical channel number", volume_offset: "Volume offset",
@@ -199,9 +206,11 @@ memSystem.addEventListener("change", () => {
     memSystemInfo.hidden = false;
     element("mem-edacs-type-help").hidden = type !== "EDC";
     element("mem-system-actions").hidden = memView.system.protected;
-    element("mem-system-settings").hidden = !Object.keys(memView.system.details).length;
+    element("mem-system-settings").hidden = !Object.keys(memView.system.details ?? {}).length;
+    element("mem-trunk-settings").hidden = !Object.keys(memView.system.trunk_details ?? {}).length;
+    element("mem-trunk-unavailable").hidden = !memView.system.trunk_unavailable;
     element("mem-copy-groups-button").hidden = !memView.sections.includes("talkgroups");
-    element("mem-copy-sites-button").hidden = !memView.sections.includes("sites") || type === "EDS";
+    element("mem-copy-sites-button").hidden = !memView.sections.includes("sites") || ["EDS", "DMR"].includes(type);
     showStatus(memStatus, memView.system.protected ? "This system is read-only." :
       `Loaded ${memView.system.name}${memDetailsLabel(memView.system.details)}. Choose sites or groups to browse.`);
     if (!memView.system.protected && memView.sections.some(section => section === "channels" || section === "sites")) {
@@ -870,14 +879,13 @@ memCopy.addEventListener("submit", event => {
 
 function memAddRowLabel(kind) {
   if (kind === "channel") return "Add channel";
-  if (kind === "talkgroup") return "Add talkgroup";
+  if (kind.endsWith("talkgroup")) return "Add talkgroup";
   return "Add site frequency";
 }
 
 function memRenderRows() {
   const rows = document.createDocumentFragment();
   const {container, system} = memView;
-  const editable = !["dmr_frequency", "dmr_talkgroup", "other_talkgroup"].includes(container.kind);
   const canDeleteFrequencies = !system.protected && container.kind.endsWith("frequency");
   const canCopy = !system.protected && ["channels", "talkgroups"].includes(memSection.value);
   const selectable = canDeleteFrequencies || canCopy;
@@ -899,7 +907,7 @@ function memRenderRows() {
     row.insertCell().textContent = item.index;
     const action = row.insertCell();
     if (!system.protected) {
-      if (editable && (container.kind !== "scat_frequency" || item.volume_offset != null)) action.append(memButton("Edit", () => memEditRow(item)));
+      if (container.kind !== "scat_frequency" || item.volume_offset != null) action.append(memButton("Edit", () => memEditRow(item)));
       action.append(memButton("Delete…", () => memDelete({...memSelection(), row: item.index}), true));
     }
     rows.append(row);
@@ -907,7 +915,7 @@ function memRenderRows() {
   memRows.replaceChildren(rows);
   memUpdateRowSelection();
   element("mem-add-row").textContent = memAddRowLabel(container.kind);
-  element("mem-add-row").hidden = !editable || container.kind === "scat_frequency";
+  element("mem-add-row").hidden = container.kind === "scat_frequency";
   element("mem-container-settings").hidden = !Object.keys(container.details).length;
   element("mem-container-settings").textContent =
     memSection.value === "sites" ? "Edit site settings" : "Edit group settings";
@@ -973,9 +981,19 @@ function memControl(key, value) {
   label.htmlFor = `mem-field-${key}`;
   const maximum = memDraft?.selection.container && memDraft.selection.section !== "sites" ? 9 : 99;
   const siteSettings = memDraft?.action === "save-details" && memDraft.selection.section === "sites";
+  const ltrId = key === "id" && memView.system.type === "LTR";
+  const numberChoices = (count, start = 0) => Array.from({length: count}, (_, i) => String(i + start));
   const modes = {modulation: siteSettings ? ["AUTO", "FM", "NFM"] : ["AUTO", "AM", "FM", "NFM", "WFM", "FMB"], audio: ["all", "analog", "digital"],
-    id_mode: ["ID Scan", "ID Search"], motorola_band: ["STD", "SPL", "CUSTOM"], edacs_type: ["WIDE", "NARROW"]};
-  const labels = {none: "None", STD: "Standard", SPL: "Splinter", CUSTOM: "Custom", WIDE: "Wide", NARROW: "Narrow"};
+    id_mode: ["ID Scan", "ID Search"], motorola_band: ["STD", "SPL", "CUSTOM"], edacs_type: ["WIDE", "NARROW"],
+    delay_seconds: ["-10", "-5", "-2", "0", "1", "2", "5", "10", "30"],
+    digital_wait_ms: Array.from({length: 11}, (_, i) => String(i * 100)),
+    system_recording: ["0", "1", "2"], end_code: ["0", "1", "2"],
+    edacs_id_format: ["0", "1"], trunk_id_format: ["0", "1"],
+    emergency_tone: numberChoices(10), emergency_level: [...numberChoices(16), "255"],
+    emergency_color: memAlertColors, emergency_pattern: ["0", "1", "2"], fleet_map: numberChoices(17),
+    tdma_slot: ["ANY", "1", "2"], color: ["SRCH", ...numberChoices(16)], dmr_color: ["SRCH", ...Array.from({length: 16}, (_, i) =>
+      (0x1000 + i).toString(16).toUpperCase())]};
+  const labels = {none: "None", STD: "Standard", SPL: "Splinter", CUSTOM: "Custom", WIDE: "Wide", NARROW: "Narrow", SRCH: "Search"};
   if (key === "quick_key") modes.quick_key = ["none", ...Array.from({length: maximum + 1}, (_, i) => String(i))];
   if (key === "startup_key") modes.startup_key = ["none", ...Array.from({length: 10}, (_, i) => String(i))];
   if (key === "alert_tone") modes.alert_tone = ["", ...Array.from({length: 10}, (_, i) => String(i))];
@@ -990,21 +1008,33 @@ function memControl(key, value) {
     memFillToneOptions(field, value, memDraft?.selection.row != null);
   } else if (choices) {
     const alertLabels = {alert_tone: {"0": "Off"}, alert_level: {"0": "Auto"},
-      alert_pattern: {"0": "On", "1": "Slow blink", "2": "Fast blink"}};
+      alert_pattern: {"0": "On", "1": "Slow blink", "2": "Fast blink"},
+      system_recording: {"0": "Off", "1": "Marked channels", "2": "All channels"},
+      end_code: {"0": "Ignore", "1": "Analog", "2": "Analog and digital"},
+      edacs_id_format: {"0": "Decimal", "1": "AFS"}, trunk_id_format: {"0": "Decimal", "1": "Hex"},
+      emergency_tone: {"0": "Off"}, emergency_level: {"0": "Auto", "255": "Off"},
+      emergency_pattern: {"0": "On", "1": "Slow blink", "2": "Fast blink"},
+      tdma_slot: {ANY: "Any", "1": "Slot 1", "2": "Slot 2"},
+      fleet_map: Object.fromEntries(numberChoices(17).map((value, i) => [value, i === 16 ? "Custom" : `Preset ${i + 1}`])),
+      dmr_color: Object.fromEntries(modes.dmr_color.slice(1).map((choice, i) => [choice, String(i)]))};
     for (const choice of choices) field.append(new Option(
       alertLabels[key]?.[choice] ?? labels[choice] ?? (choice || "Scanner default"), choice));
-    field.value = choices.includes(value) ? value : choices[0];
+    field.value = choices.includes(String(value)) ? String(value) : choices[0];
   } else if (typeof value === "boolean") {
     field.type = "checkbox";
     field.checked = value;
   } else {
-    const limits = {id: [1, 65535, 1], hold_seconds: [0, 255, 1], range: [0.5, 125, 0.5],
-      offset: [-1023, 1023, 1], volume_offset: [-3, 3, 1], lcn: [1, memView.container?.kind === "ltr_frequency" ? 20 : 30, 1]};
+    const idLimit = {EDC: 2047, TRBO: 16777215, DMR: 16777215}[memView.system.type] ?? 65535;
+    const lcnLimit = {ltr_frequency: [1, 20, 1], dmr_frequency: [0, 4094, 1]}[memView.container?.kind] ?? [1, 30, 1];
+    const limits = {id: ltrId ? null : [1, idLimit, 1], hold_seconds: [0, 255, 1], range: [0.5, 125, 0.5],
+      offset: [-1023, 1023, 1], volume_offset: [-3, 3, 1], lcn: lcnLimit};
     field.type = limits[key] ? "number" : "text";
     if (limits[key]) [field.min, field.max, field.step] = limits[key];
     if ((key.endsWith("_mhz") || ["mhz", "latitude", "longitude", "spacing_khz"].includes(key))) field.inputMode = "decimal";
     if (key === "name") field.maxLength = 16;
     if (key === "p25_nac") field.maxLength = 6;
+    if (key === "custom_fleet_map") field.maxLength = 8;
+    if (ltrId) field.placeholder = "e.g. 0-01-101";
     const placeholders = {digital_code: "Search, NAC 293, CC 7", number_tag: "None"};
     if (placeholders[key]) field.placeholder = placeholders[key];
     if (key === "number_tag") {
@@ -1012,7 +1042,7 @@ function memControl(key, value) {
       field.maxLength = 3;
     }
     field.value = key === "number_tag" && value === "none" ? "" : value ?? "";
-    field.required = !placeholders[key] && !(key === "volume_offset" && memView.container?.kind !== "scat_frequency");
+    field.required = value !== null && !placeholders[key] && !(key === "volume_offset" && memView.container?.kind !== "scat_frequency");
   }
   wrap.append(label, field);
   return wrap;
@@ -1021,7 +1051,7 @@ function memControl(key, value) {
 function memOpenEditor(operation, title, values) {
   memCloseEditor();
   memDraft = operation;
-  memInitialDetails = operation.action === "save-details" ? values : null;
+  memInitialDetails = ["save-details", "save-system-details"].includes(operation.action) ? values : null;
   element("mem-editor-title").textContent = title;
   memFields.replaceChildren(...Object.entries(values).map(([key, value]) => memControl(key, value)));
   if (memFields.querySelector("[data-channel-option]")) {
@@ -1034,7 +1064,7 @@ function memOpenEditor(operation, title, values) {
     || operation.selection.section !== "sites" || !Object.hasOwn(values, "quick_key");
   element("mem-site-editor-help").hidden = operation.action !== "save-details" || operation.selection.section !== "sites";
   memEditor.hidden = false;
-  if (operation.action === "save-details" && Object.hasOwn(values, "quick_key")) {
+  if (memInitialDetails && Object.hasOwn(values, "quick_key")) {
     element("mem-field-quick_key").addEventListener("change", () => {
       memClearPreview();
       memUpdateKeyOptions();
@@ -1060,14 +1090,18 @@ function memEditRow(item) {
       attenuation: item?.attenuation ?? false, number_tag: item?.number_tag ?? "none",
       analog_tone: item?.analog_tone ?? "", tone_lockout: item?.tone_lockout ?? false,
       digital_code: item?.digital_code ?? "", ...memAlertValues(item)};
-  } else if (kind === "talkgroup") {
+  } else if (kind.endsWith("talkgroup")) {
     values = {name: item?.name ?? "", id: item?.id ?? "", locked: item?.locked ?? false,
       priority: item?.priority ?? false, number_tag: item?.number_tag ?? "none", ...memAlertValues(item)};
     if (memView.system.type === "MOT") values.audio = item?.audio ?? "all";
   } else {
     values = {mhz: item?.mhz ?? "", locked: item?.locked ?? false};
-    if (["edacs_frequency", "ltr_frequency"].includes(kind)) values.lcn = item?.lcn ?? "";
+    if (["edacs_frequency", "ltr_frequency", "dmr_frequency"].includes(kind)) values.lcn = item?.lcn ?? "";
+    if (kind === "dmr_frequency") values.color = item?.color ?? "SRCH";
     if (kind === "scat_frequency") values.volume_offset = item.volume_offset;
+  }
+  for (const key of ["recording", "tdma_slot", "number_tag"]) {
+    if (item && Object.hasOwn(item, key)) values[key] = item[key];
   }
   memOpenEditor({action: "save-row", selection}, item ? `Edit saved entry · index ${item.index}` : memAddRowLabel(kind), values);
 }
@@ -1093,16 +1127,21 @@ element("mem-band-plan").addEventListener("click", () => {
 
 async function memEditDetails(level) {
   if (operationActive) return;
-  const selection = memSelection(level);
-  let current = level === "system" ? memView.system : memView.container;
-  if (level === "system" && !current.details) {
+  const systemLevel = level !== "container";
+  const selection = memSelection(systemLevel ? "system" : "container");
+  let current = systemLevel ? memView.system : memView.container;
+  if (systemLevel && !current.details) {
     await run(memStatus, "Reading current system settings…", async () => {
       const {system} = await (await request("memory", {selection})).json();
       memView.system = current = system;
       showStatus(memStatus, "Review the system settings below.");
     });
   }
-  if (current.details) memOpenEditor({action: "save-details", selection}, `Edit settings for ${current.name}`, current.details);
+  const values = level === "trunk" ? current.trunk_details : current.details;
+  const action = level === "system" ? "save-system-details" : "save-details";
+  if (values && Object.keys(values).length) {
+    memOpenEditor({action, selection}, `Edit ${level === "trunk" ? "trunk options" : "settings"} for ${current.name}`, values);
+  }
 }
 
 const guidePanel = element("site-key-guide");
@@ -1159,6 +1198,7 @@ element("site-key-guide-verify").addEventListener("click", () => {
 });
 
 element("mem-system-settings").addEventListener("click", () => memEditDetails("system"));
+element("mem-trunk-settings").addEventListener("click", () => memEditDetails("trunk"));
 element("mem-container-settings").addEventListener("click", () => memEditDetails("container"));
 element("mem-system-rename").addEventListener("click", () => memRename("system"));
 element("mem-container-rename").addEventListener("click", () => memRename("container"));
@@ -1182,7 +1222,10 @@ memEditor.addEventListener("submit", event => {
   for (const field of memFields.querySelectorAll("input:not(:disabled), select:not(:disabled)")) {
     if (["analog_tone", "digital_code", ...memAlertFields].includes(field.name) && !field.value.trim()) continue;
     if (field.name === "tone_lockout" && !field.checked && !memFields.querySelector('[name="analog_tone"]')?.value.trim()) continue;
-    const value = field.type === "checkbox" ? field.checked :
+    if (memInitialDetails?.[field.name] === null && !field.value.trim()) continue;
+    const value = field.name === "color" && field.value !== "SRCH" ? Number(field.value) :
+      field.name === "number_tag" && !field.value.trim() && memInitialDetails ? "none" :
+      field.type === "checkbox" ? field.checked :
       field.type === "number" && (field.name !== "volume_offset" || memView.container?.kind === "scat_frequency")
         ? field.valueAsNumber : field.value.trim();
     if (memInitialDetails?.[field.name] !== value) values[field.name] = value;
@@ -1398,6 +1441,8 @@ memApply.addEventListener("click", async () => {
       const {system} = await (await request("memory", {selection})).json();
       memView.system = system;
       memSystem.selectedOptions[0].textContent = memSystemLabel(system);
+      element("mem-trunk-settings").hidden = !Object.keys(system.trunk_details ?? {}).length;
+      element("mem-trunk-unavailable").hidden = !system.trunk_unavailable;
     } else if (!selection.container) {
       const {systems} = await (await request("memory")).json();
       memSetSystems(systems);
