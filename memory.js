@@ -2,6 +2,9 @@
 
 const memStatus = element("mem-status");
 const memSystem = element("mem-system");
+const memSystemsList = element("mem-systems-list");
+const memSystemsButton = element("mem-list-systems");
+const memSystemsRows = element("mem-systems-rows");
 const memCreatePanel = element("mem-create");
 const memOverviewPanel = element("mem-overview");
 const memOverviewActions = element("mem-overview-actions");
@@ -93,8 +96,46 @@ function memOptions(control, prompt, choices) {
   control.value = "";
 }
 
+function memShowSystemsList(open) {
+  memSystemsList.hidden = !open;
+  memSystemsButton.textContent = open ? "Hide all systems" : "View all systems";
+  memSystemsButton.setAttribute("aria-expanded", String(open));
+}
+
+memSystemsButton.addEventListener("click", () => {
+  if (operationActive) return;
+  if (!memSystemsList.hidden) {
+    memShowSystemsList(false);
+    return;
+  }
+
+  const rows = document.createDocumentFragment();
+  for (const system of memKnownSystems) {
+    const row = document.createElement("tr");
+    row.insertCell().textContent = system.name || "Unnamed system";
+    row.insertCell().textContent = system.type_name + (system.protected ? " · Read only" : "");
+    row.insertCell().textContent = /^\d+$/.test(system.quick_key) ? system.quick_key : "—";
+    row.insertCell().textContent = system.index;
+    const open = memButton("Open system", () => {
+      if (operationActive) return;
+      memShowSystemsList(false);
+      memSystem.value = String(system.index);
+      memSystem.focus();
+      memSystem.dispatchEvent(new Event("change"));
+    });
+    open.setAttribute("aria-label", `Open ${system.name || "unnamed system"}, index ${system.index}`);
+    row.insertCell().append(open);
+    rows.append(row);
+  }
+  memSystemsRows.replaceChildren(rows);
+  memShowSystemsList(true);
+});
+
 function memSetSystems(systems) {
   memKnownSystems = systems;
+  memShowSystemsList(false);
+  memSystemsRows.replaceChildren();
+  memSystemsButton.hidden = systems.length === 0;
   memOptions(memSystem, "Choose system", [
     new Option("Add a system", "new"),
     ...systems.map(system => new Option(memSystemLabel(system), system.index))
@@ -194,6 +235,7 @@ element("mem-read").addEventListener("click", () => {
 
 memSystem.addEventListener("change", () => {
   if (operationActive) return;
+  memShowSystemsList(false);
   memWrap();
   memOptions(memSection, "Choose what to browse", []);
   memOptions(memContainer, "Choose site or group", []);
@@ -1474,6 +1516,7 @@ memApply.addEventListener("click", async () => {
     if (plan.action === "save-details" && !selection.container) {
       const {system} = await (await request("memory", {selection})).json();
       memView.system = system;
+      memKnownSystems = memKnownSystems.map(item => item.index === system.index ? system : item);
       memSystem.selectedOptions[0].textContent = memSystemLabel(system);
       element("mem-trunk-settings").hidden = !Object.keys(system.trunk_details ?? {}).length;
       element("mem-trunk-unavailable").hidden = !system.trunk_unavailable;

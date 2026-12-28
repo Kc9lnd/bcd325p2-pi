@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.17.2</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.17.3</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -141,30 +141,39 @@
 
     <section class="import full-width" aria-labelledby="memory-title">
       <h2 id="memory-title">Manage scanner memory</h2>
-      <section aria-labelledby="memory-usage-title">
-        <h3 id="memory-usage-title">Scanner memory usage</h3>
-        <p id="mem-usage-status" class="feedback" role="status"></p>
-        <div id="mem-usage" hidden>
-          <p><strong id="mem-usage-percent"></strong></p>
-          <meter id="mem-usage-meter" aria-label="Scanner memory used" min="0" max="100"></meter>
-          <dl class="settings-grid memory-usage-totals">
-            <div><dt>Channels</dt><dd id="mem-usage-channels"></dd></div>
-            <div><dt>Systems</dt><dd id="mem-usage-systems"></dd></div>
-            <div><dt>Sites</dt><dd id="mem-usage-sites"></dd></div>
-          </dl>
-        </div>
-        <details>
-          <summary>Limits per trunked system</summary>
+      <section id="mem-usage" aria-labelledby="memory-usage-title" hidden>
+        <div class="memory-usage-heading">
+          <h3 id="memory-usage-title">Scanner memory usage</h3>
           <p>Up to 500 talkgroup IDs, 20 groups, 256 sites, and 1,000 frequencies per system.</p>
-        </details>
+        </div>
+        <p><strong id="mem-usage-percent"></strong></p>
+        <meter id="mem-usage-meter" aria-label="Scanner memory used" min="0" max="100"></meter>
+        <dl class="settings-grid memory-usage-totals">
+          <div><dt>Channels</dt><dd id="mem-usage-channels"></dd></div>
+          <div><dt>Systems</dt><dd id="mem-usage-systems"></dd></div>
+          <div><dt>Sites</dt><dd id="mem-usage-sites"></dd></div>
+        </dl>
       </section>
+      <p id="mem-usage-status" class="feedback" role="status"></p>
       <p>Browse saved conventional and trunked systems. Compare duplicate names by memory index.</p>
       <div class="actions">
         <button id="mem-read" type="button">Read saved systems</button>
+        <button id="mem-list-systems" type="button" aria-controls="mem-systems-list" aria-expanded="false" hidden>View all systems</button>
         <button id="export" type="button">Export channels</button>
       </div>
       <p id="export-status" class="feedback" role="status"></p>
       <p id="mem-status" class="feedback" role="status"></p>
+
+      <section id="mem-systems-list" class="preview" aria-labelledby="mem-systems-title" hidden>
+        <h3 id="mem-systems-title">All saved systems</h3>
+        <div id="mem-systems-table" class="table-scroll" tabindex="0" aria-labelledby="mem-systems-title">
+          <table>
+            <thead><tr><th scope="col">System</th><th scope="col">Type</th><th scope="col">Quick key</th>
+              <th scope="col">Index</th><th scope="col">Actions</th></tr></thead>
+            <tbody id="mem-systems-rows"></tbody>
+          </table>
+        </div>
+      </section>
 
       <div id="mem-picker" class="settings-grid">
         <div>
