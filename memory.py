@@ -458,17 +458,28 @@ def conventional_channels(radio, system, record):
             yield group, item, index, row
 
 
-def memory_overview(radio, system, record):
+def memory_overview(radio, system, record, section=None):
     if system_summary(system, record)["protected"]:
         raise ScannerError("This system is read-only.")
-    if record[0] == "CNV":
+    available = CONTAINERS.get(record[0], {})
+    section = section or ("channels" if record[0] == "CNV" else "sites")
+    if section not in available:
+        raise ValueError("This system does not have that list")
+    if section == "talkgroups":
+        kind = available[section][1]
+        hex_ids = is_hex(radio, {"system": system}, kind)
+        return {"section": section, "rows": [
+            dict(row_summary(index, row, kind, hex_ids=hex_ids, system_type=record[0]),
+                 group=group, group_name=item[1])
+            for group, item, kind in containers(radio, system, record, section)
+            for index, row in get_rows(radio, system, group, item, kind)
+        ]}
+    if section == "channels":
         return {"section": "channels", "rows": [
             {"index": index, "name": row[0].strip(), "mhz": stored_frequency(row[1]),
              "locked": row[5] == "1", "group": group, "group_name": item[1]}
             for group, item, index, row in conventional_channels(radio, system, record)
         ]}
-    if "sites" not in CONTAINERS.get(record[0], {}):
-        raise ValueError("This system does not have a site list")
     return {"section": "sites", "rows": [
         {"index": key, "name": item[1], "quick_key": item[2], "locked": read_details("SIF", item).get("locked")}
         for key, item, _ in containers(radio, system, record, "sites")
@@ -481,7 +492,7 @@ def read_memory(radio, selected=None, overview=False):
     system = selected["system"]
     data = get_system(radio, system, include_unsupported=True)
     if overview:
-        return memory_overview(radio, system, data)
+        return memory_overview(radio, system, data, selected.get("section"))
     result = {"system": system_summary(system, data), "sections": list(CONTAINERS.get(data[0], {}))}
     if not result["sections"]:
         if "section" in selected:

@@ -401,8 +401,8 @@ class Handler(BaseHTTPRequestHandler):
             raw = data.get("selection")
             selection = selector(raw) if raw is not None else None
             overview = data.get("overview", False)
-            if not isinstance(overview, bool) or (overview and (selection is None or selection.keys() != {"system"})):
-                raise ValueError("Select one system to view its channels or sites")
+            if not isinstance(overview, bool) or (overview and (selection is None or not selection.keys() <= {"system", "section"})):
+                raise ValueError("Select one system to view its saved entries")
             if overview:
                 return radio.run("memory", selection, True), {}
             return radio.run("memory", selection), {}

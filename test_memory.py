@@ -81,6 +81,25 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(result["rows"], [{"index": 2, "name": "North", "quick_key": ".", "locked": False}])
         radio.chain.assert_called_once_with("SIF", "2", "2", 11, 15)
 
+    def test_talkgroup_overview_reads_entries_across_groups(self):
+        source = system_record("TRBO", "Evergy")
+        wire = [""] * 29
+        wire[20:22] = ["5", "8"]
+        groups = [(5, ["T", "North", ".", "0", "0", "8", "1", "6", "6"]),
+                  (8, ["T", "South", ".", "0", "5", "0", "1", "9", "9"])]
+        rows = {"5": groups,
+                "6": [(6, ["Crews", "234", "0", "0", "", "", "0", "0", "1", "5"])],
+                "9": [(9, ["MO West", "219", "1", "0", "", "", "0", "0", "1", "8"])]}
+        radio = self.use_radio([])
+        radio.systems = Mock(return_value=[(1, source)])
+        radio.ask = Mock(return_value=wire)
+        radio.chain = Mock(side_effect=lambda command, start, *_: rows[start])
+
+        result = read_memory(radio, {"system": 1, "section": "talkgroups"}, overview=True)
+        self.assertEqual(result["section"], "talkgroups")
+        self.assertEqual([(entry["id"], entry["group"], entry["group_name"], entry["locked"])
+                          for entry in result["rows"]], [(234, 5, "North", False), (219, 8, "South", True)])
+
     def test_copy_channels_skips_duplicates_and_preserves_channel_options(self):
         source = system_record("CNV", "Source", "2", "2")
         destination = system_record("CNV", "Destination", "11", "11")

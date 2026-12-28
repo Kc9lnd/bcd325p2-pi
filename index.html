@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.17.1</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.17.2</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -143,7 +143,6 @@
       <h2 id="memory-title">Manage scanner memory</h2>
       <section aria-labelledby="memory-usage-title">
         <h3 id="memory-usage-title">Scanner memory usage</h3>
-        <button id="mem-read-usage" type="button">Read memory usage</button>
         <p id="mem-usage-status" class="feedback" role="status"></p>
         <div id="mem-usage" hidden>
           <p><strong id="mem-usage-percent"></strong></p>
@@ -254,13 +253,23 @@
               </label>
             </div>
             <small id="mem-create-dmr-hint" hidden>Requires the DMR upgrade on the scanner.</small>
-            <div id="mem-create-sites"></div>
-            <button type="button" data-add-entry="site">Add another site</button>
+            <details class="memory-list" id="mem-create-site-list">
+              <summary>View all sites</summary>
+              <div class="memory-list-scroll" tabindex="0" aria-label="Site draft entries">
+                <div id="mem-create-sites"></div>
+                <button type="button" data-add-entry="site">Add another site</button>
+              </div>
+            </details>
             <fieldset class="entry-fields" id="mem-create-group">
               <legend>Talkgroups</legend>
-              <label>Talkgroup group name <input name="talkgroup_group" value="Talkgroups" maxlength="16"></label>
-              <div id="mem-create-talkgroups"></div>
-              <button type="button" data-add-entry="talkgroup">Add talkgroup</button>
+              <details class="memory-list" id="mem-create-talkgroup-list">
+                <summary>View all talkgroups</summary>
+                <div class="memory-list-scroll" tabindex="0" aria-label="Talkgroup draft entries">
+                  <label>Talkgroup group name <input name="talkgroup_group" value="Talkgroups" maxlength="16"></label>
+                  <div id="mem-create-talkgroups"></div>
+                  <button type="button" data-add-entry="talkgroup">Add talkgroup</button>
+                </div>
+              </details>
             </fieldset>
           </fieldset>
           <div class="actions"><button class="primary" type="submit">Preview new system</button></div>
@@ -459,6 +468,10 @@
         <button type="button" id="mem-copy-sites-button" hidden>Copy sites</button>
         <button type="button" id="mem-system-delete" class="danger">Preview system deletion</button>
         <button type="button" id="mem-edit-site-keys" hidden>Edit site quick keys</button>
+      </div>
+      <div class="actions" id="mem-overview-actions" hidden>
+        <button type="button" data-memory-list="sites" aria-controls="mem-overview" aria-expanded="false" hidden>View all sites</button>
+        <button type="button" data-memory-list="talkgroups" aria-controls="mem-overview" aria-expanded="false" hidden>View all talkgroups</button>
       </div>
       <section class="preview" id="mem-overview" aria-labelledby="mem-overview-title" hidden>
         <h3 id="mem-overview-title"></h3>

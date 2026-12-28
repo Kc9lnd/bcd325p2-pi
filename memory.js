@@ -4,6 +4,21 @@ const memStatus = element("mem-status");
 const memSystem = element("mem-system");
 const memCreatePanel = element("mem-create");
 const memOverviewPanel = element("mem-overview");
+const memOverviewActions = element("mem-overview-actions");
+const memOverviewButtons = [...memOverviewActions.querySelectorAll("button")];
+const memOverviewLabels = {channels: "channels", sites: "sites", talkgroups: "talkgroups"};
+let memOverviewSection = null;
+
+function memShowOverview(section) {
+  memOverviewSection = section;
+  memOverviewPanel.hidden = !section;
+  for (const button of memOverviewButtons) {
+    const kind = button.dataset.memoryList;
+    const open = kind === section;
+    button.setAttribute("aria-expanded", String(open));
+    button.textContent = `${open ? "Hide" : "View"} all ${memOverviewLabels[kind]}`;
+  }
+}
 const memOverviewRows = element("mem-overview-rows");
 const memOverviewSelect = element("mem-overview-select");
 const memOverviewDelete = element("mem-overview-delete");
@@ -85,7 +100,8 @@ function memSetSystems(systems) {
     ...systems.map(system => new Option(memSystemLabel(system), system.index))
   ]);
   memCreatePanel.hidden = true;
-  memOverviewPanel.hidden = true;
+  memShowOverview(null);
+  memOverviewActions.hidden = true;
   memOptions(memSection, "Choose what to browse", []);
   memOptions(memContainer, "Choose site or group", []);
   memSection.disabled = true;
@@ -143,40 +159,36 @@ function memWrap() {
   element("mem-system-actions").hidden = true;
   element("mem-container-actions").hidden = true;
   memSystemInfo.hidden = true;
-  memOverviewPanel.hidden = true;
+  memShowOverview(null);
+  memOverviewActions.hidden = true;
   memCloseEditor();
 }
 
-function memReadSystems(message) {
+element("mem-read").addEventListener("click", () => {
   if (operationActive) return;
   memWrap();
   memView = null;
   memSetSystems([]);
-  run(memStatus, "Reading saved systems…", async () => {
+  const panel = element("mem-usage");
+  const usageStatus = element("mem-usage-status");
+  panel.hidden = true;
+  showStatus(usageStatus, "");
+  run(memStatus, "Reading saved systems and memory usage…", async () => {
     const {systems} = await (await request("memory")).json();
     memSetSystems(systems);
-    showStatus(memStatus, message || `${systems.length} systems loaded. Choose one to browse.`);
-  });
-}
-
-element("mem-read").addEventListener("click", () => memReadSystems());
-
-element("mem-read-usage").addEventListener("click", () => {
-  if (operationActive) return;
-  const panel = element("mem-usage");
-  const status = element("mem-usage-status");
-  run(status, "Reading memory usage from the scanner…", async () => {
-    panel.hidden = true;
-    const usage = await (await request("memory-usage")).json();
-    element("mem-usage-percent").textContent = `${usage.percent}% memory used`;
-    element("mem-usage-meter").value = usage.percent;
-    const format = new Intl.NumberFormat();
-    for (const [key, limit] of [["channels", 25000], ["systems", 500], ["sites", 1000]]) {
-      element(`mem-usage-${key}`).textContent = `${format.format(usage[key])} of ${format.format(limit)}`;
+    try {
+      const usage = await (await request("memory-usage")).json();
+      element("mem-usage-percent").textContent = `${usage.percent}% memory used`;
+      element("mem-usage-meter").value = usage.percent;
+      const format = new Intl.NumberFormat();
+      for (const [key, limit] of [["channels", 25000], ["systems", 500], ["sites", 1000]]) {
+        element(`mem-usage-${key}`).textContent = `${format.format(usage[key])} of ${format.format(limit)}`;
+      }
+      panel.hidden = false;
+    } catch (error) {
+      showStatus(usageStatus, `Could not read memory usage. ${error.message}`, true);
     }
-    panel.hidden = false;
-    element("mem-read-usage").textContent = "Refresh memory usage";
-    showStatus(status, `Scanner reports ${usage.percent}% memory used.`);
+    showStatus(memStatus, `${systems.length} systems loaded. Choose one to browse.`);
   });
 });
 
@@ -191,6 +203,8 @@ memSystem.addEventListener("change", () => {
   memCreatePanel.hidden = memSystem.value !== "new";
   if (!memCreatePanel.hidden) {
     showStatus(memStatus, "");
+    element("mem-create-site-list").open = false;
+    element("mem-create-talkgroup-list").open = false;
     element("mem-create-type").focus();
     readNewKeyUsage(element("mem-create-read-keys"));
     return;
@@ -213,8 +227,12 @@ memSystem.addEventListener("change", () => {
     element("mem-copy-sites-button").hidden = !memView.sections.includes("sites") || ["EDS", "DMR"].includes(type);
     showStatus(memStatus, memView.system.protected ? "This system is read-only." :
       `Loaded ${memView.system.name}${memDetailsLabel(memView.system.details)}. Choose sites or groups to browse.`);
-    if (!memView.system.protected && memView.sections.some(section => section === "channels" || section === "sites")) {
-      memOverviewPanel.hidden = false;
+    for (const button of memOverviewButtons) {
+      button.hidden = memView.system.protected || !memView.sections.includes(button.dataset.memoryList);
+    }
+    memOverviewActions.hidden = memOverviewButtons.every(button => button.hidden);
+    if (!memView.system.protected && memView.sections.includes("channels")) {
+      memShowOverview("channels");
       await memRefreshOverview(memView.system);
     }
   });
@@ -577,17 +595,22 @@ function memUpdateOverviewSelection() {
 }
 
 async function memRefreshOverview(system) {
-  const channels = system.type === "CNV";
-  element("mem-overview-title").textContent = channels ? "All channels" : "All sites";
-  element("mem-overview-detail").textContent = channels ? "Group and frequency" : "Quick key and lockout";
+  const section = memOverviewSection;
+  if (!section) return;
+  const channels = section === "channels";
+  const sites = section === "sites";
+  const label = memOverviewLabels[section];
+  element("mem-overview-title").textContent = `All ${label}`;
+  element("mem-overview-detail").textContent = channels ? "Group and frequency" :
+    sites ? "Quick key and lockout" : "Group and talkgroup ID";
   element("mem-overview-table").hidden = true;
   memOverviewRows.replaceChildren();
   memUpdateOverviewSelection();
   memOverviewDelete.hidden = true;
-  showStatus(memOverviewStatus, channels ? "Reading all channels…" : "Reading all sites…");
+  showStatus(memOverviewStatus, `Reading all ${label}…`);
   try {
-    const selection = {system: system.index};
-    const {section, rows} = await (await request("memory", {selection, overview: true})).json();
+    const selection = {system: system.index, section};
+    const {rows} = await (await request("memory", {selection, overview: true})).json();
     const entries = document.createDocumentFragment();
     for (const item of rows) {
       const tr = document.createElement("tr");
@@ -600,12 +623,13 @@ async function memRefreshOverview(system) {
       }
       tr.insertCell().textContent = item.name || "Unnamed entry";
       const details = channels ? [item.group_name, item.mhz && `${item.mhz} MHz`]
-        : [item.quick_key === "." ? "No quick key" : /^\d+$/.test(item.quick_key)
-          ? `Quick key ${item.quick_key}` : "Quick key unavailable"];
+        : sites ? [item.quick_key === "." ? "No quick key" : /^\d+$/.test(item.quick_key)
+          ? `Quick key ${item.quick_key}` : "Quick key unavailable"]
+        : [item.group_name, `ID ${item.id ?? item.wire_id ?? "unavailable"}`];
       if (item.locked) details.push("Locked out");
       tr.insertCell().textContent = details.filter(Boolean).join(" · ");
       tr.insertCell().textContent = item.index;
-      const button = memButton(channels ? "Edit channel" : "Open site", () => memOpenOverviewEntry(section, item));
+      const button = memButton(channels ? "Edit channel" : sites ? "Open site" : "Edit talkgroup", () => memOpenOverviewEntry(section, item));
       button.setAttribute("aria-label", `${button.textContent} ${item.name}, index ${item.index}`);
       tr.insertCell().append(button);
       entries.append(tr);
@@ -614,8 +638,7 @@ async function memRefreshOverview(system) {
     element("mem-overview-select-heading").hidden = !channels;
     element("mem-overview-table").hidden = !rows.length;
     memOverviewDelete.hidden = !channels || !rows.length;
-    showStatus(memOverviewStatus, rows.length ? `${rows.length} ${channels ? "channels" : "sites"} saved.`
-      : channels ? "This system has no saved channels." : "This system has no saved sites.");
+    showStatus(memOverviewStatus, rows.length ? `${rows.length} ${label} saved.` : `This system has no saved ${label}.`);
   } catch (error) {
     showStatus(memOverviewStatus, error.message, true);
   }
@@ -636,16 +659,27 @@ function memOpenOverviewEntry(section, item) {
     memRenderRows();
     showStatus(memStatus, `Loaded ${view.container.name}.`);
     if (view.system.protected) return;
-    if (section === "channels") {
+    if (section !== "sites") {
       const row = view.container.rows.find(entry => entry.index === item.index);
-      if (!row || row.name !== item.name || row.mhz !== item.mhz) {
+      if (!row || row.name !== item.name || row.mhz !== item.mhz || row.wire_id !== item.wire_id) {
         await memRefreshOverview(view.system);
-        throw new Error("The selected channel changed. Choose it again from the refreshed list.");
+        throw new Error("The selected entry changed. Choose it again from the refreshed list.");
       }
       memEditRow(row);
     } else {
       element("mem-container-actions").scrollIntoView({block: "start"});
       element("mem-container-rename").focus({preventScroll: true});
+    }
+  });
+}
+
+for (const button of memOverviewButtons) {
+  button.addEventListener("click", () => {
+    if (operationActive || !memView) return;
+    const section = button.dataset.memoryList;
+    memShowOverview(memOverviewSection === section ? null : section);
+    if (memOverviewSection) {
+      run(memOverviewStatus, "Reading saved entries…", () => memRefreshOverview(memView.system));
     }
   });
 }
@@ -1680,8 +1714,9 @@ function memRenderCreatePreview(type, result) {
 
 memCreateForm.addEventListener("input", memClearCreatePreview);
 memCreateForm.addEventListener("invalid", event => {
-  const details = event.target.closest("details");
-  if (details) details.open = true;
+  for (let parent = event.target.parentElement; parent && parent !== memCreateForm; parent = parent.parentElement) {
+    if (parent.tagName === "DETAILS") parent.open = true;
+  }
 }, true);
 function memSyncCreateType() {
   const type = memCreateType.value;

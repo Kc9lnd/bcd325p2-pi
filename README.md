@@ -290,7 +290,7 @@ Select **Preview new system**, then **Write new system to scanner** to save it. 
 
 ## Manage systems already on the scanner
 
-Open **Manage scanner memory** and select **Read saved systems**. Choose a system to see its saved type below the picker, then choose a site or group to browse. Names, memory indices, and assigned quick keys help distinguish duplicates. The scanner assigns the type when it creates a system. Use **Add a system with a different type** to start adding a separate system. For an EDACS Wide/Narrow system, the site mode is editable under **Edit site settings**.
+Open **Manage scanner memory** and select **Read saved systems**. Choose a system to see its saved type below the picker, then choose a site or group to browse. Use **View all sites** or **View all talkgroups** to open a larger list. The talkgroup list includes entries from every group in the selected system. Names, memory indices, and assigned quick keys help distinguish duplicates. The scanner assigns the type when it creates a system. Use **Add a system with a different type** to start adding a separate system. For an EDACS Wide/Narrow system, the site mode is editable under **Edit site settings**.
 
 Open **Edit system settings** for the name, hold and delay times, startup key, number tag, audio AGC, digital waiting time, and other settings reported by the scanner. **Edit trunk options** opens ID Scan or ID Search and the applicable protocol settings. Under **Browse**, open a site or group to edit its name, GPS coordinates and range, quick key, or any other settings the scanner reports. Each preview shows the saved and proposed values, and the app checks the scanner's readback after saving.
 
@@ -348,7 +348,7 @@ sudo systemctl start mbnet-bcd325p2.service
 
 Under **Manage scanner memory**, select a saved system to edit the options its radio type exposes.
 
-Use **Read memory usage** to see the radio's memory percentage and its scanner-wide channel, system, and site counts. **Refresh memory usage** updates those totals after you change the scanner's programming.
+Select **Read saved systems** to load the system list and refresh the scanner-wide memory percentage and channel, system, and site counts.
 
 When you edit a system, site, or group quick key, the dropdown marks keys as **Free**, **In use**, or **Unknown**, and the editor shows who uses the selected key. System and site assignments are checked together. For a channel or talkgroup group, assignments are checked within its parent system. Use **See saved assignments by key** for the full list. You can still share a key intentionally.
 
