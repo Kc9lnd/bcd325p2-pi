@@ -19,7 +19,9 @@ import threading
 
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
 from memory import apply_operation, prepare_operation, read_band_plan, read_memory, read_memory_usage, read_quick_key_usage, selector, validate_operation
-from alert_settings import alert_target, read_alert_settings, validate_alert_changes, write_alert_settings
+from alert_settings import ALERT_SECTIONS, alert_snapshot, alert_target, read_alert_settings, validate_alert_changes, write_alert_settings
+from full_backup import (CONFIRM_FULL, capture_full_backup, full_replacement, is_full_backup,
+                         restore_device, validate_backup)
 from profiles import CONFIRM, apply_quick_key_states, capture, replacement, validate_profile
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
 from trunk import TRUNK_TYPES, program_trunk, validate_p25, validate_trunk
@@ -43,7 +45,7 @@ ASSETS = {
 }
 USERNAME = "scanner"
 PROFILE_UPLOADS = {"/api/profile-preview", "/api/profile-replace", "/api/profile-quick-keys"}
-API_PATHS = PROFILE_UPLOADS | {"/api/profile-export", "/api/live-volume", "/api/site-quick-key", "/api/enabled-quick-keys", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
+API_PATHS = PROFILE_UPLOADS | {"/api/full-backup-export", "/api/alert-overview", "/api/profile-export", "/api/live-volume", "/api/site-quick-key", "/api/enabled-quick-keys", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
              "/api/p25-preview", "/api/p25-program", "/api/trunk-preview", "/api/trunk-program", "/api/settings", "/api/settings-save",
              "/api/alert-settings", "/api/alert-settings-save",
              "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
@@ -92,17 +94,26 @@ class Radio:
                                            f"programming mode. Recovery profile: {result['backup']}. {error}") from error
                     raise
                 if action == "profile-replace":
+                    full = is_full_backup(system)
+                    profile = system["profile"] if full else system
                     # Commit the new assignments before setting their enabled states.
                     scan_resumed = scanner.scan_resumed
                     try:
                         with scanner.programming(resume_scan=True):
-                            result["quick_keys"] = apply_quick_key_states(scanner, system)
+                            result["quick_keys"] = apply_quick_key_states(scanner, profile)
                     except (ScannerError, OSError, ValueError) as error:
                         result["quick_keys_error"] = str(error)
                         if scanner.scan_resumed is None and not scanner.synchronized:
                             scanner.scan_resumed = False
                         elif scanner.scan_resumed is None:
                             scanner.scan_resumed = scan_resumed
+                    if full:
+                        try:
+                            with scanner.programming(resume_scan=True):
+                                restore_device(scanner, system)
+                            result["device_restored"] = True
+                        except (ScannerError, OSError, ValueError) as error:
+                            result["device_error"] = str(error)
                 return {**result, "_scan_resumed": scanner.scan_resumed}
         except OSError as error:
             if error.errno in (errno.EAGAIN, errno.EBUSY):
@@ -135,12 +146,17 @@ class Radio:
                     "system_names_incomplete": not usage["complete"]}
         if action == "export":
             return scanner.snapshot(firmware)
+        if action == "full-backup-export":
+            return capture_full_backup(scanner, firmware)
+        if action == "alert-overview":
+            return alert_snapshot(scanner, [system])
         if action == "profile-export":
             return capture(scanner, firmware)
         if action == "profile-quick-keys":
             return apply_quick_key_states(scanner, system)
         if action in ("profile-preview", "profile-replace"):
-            return replacement(scanner, firmware, system, groups)
+            replace = full_replacement if is_full_backup(system) else replacement
+            return replace(scanner, firmware, system, groups)
         if action == "rr-targets":
             return {"systems": targets(scanner)}
         if action == "rr-preview":
@@ -355,20 +371,23 @@ class Handler(BaseHTTPRequestHandler):
             model = snapshot.get("model", MODEL).lower()
             return snapshot, {"Content-Disposition": f'attachment; filename="{model}-{date}.json"'}
 
-        if self.path == "/api/profile-export":
-            profile = radio.run("profile-export")
+        if self.path in {"/api/profile-export", "/api/full-backup-export"}:
+            full = self.path == "/api/full-backup-export"
+            profile = radio.run("full-backup-export" if full else "profile-export")
             date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
-            filename = f"{profile['model'].lower()}-location-{date}.json"
+            kind = "full-backup" if full else "location"
+            filename = f"{profile['model'].lower()}-{kind}-{date}.json"
             return profile, {"Content-Disposition": f'attachment; filename="{filename}"'}
         if self.path in PROFILE_UPLOADS:
             profile = data.get("profile")
-            validate_profile(profile)
+            full = is_full_backup(profile)
+            (validate_backup if full else validate_profile)(profile)
             if self.path == "/api/profile-preview":
                 return radio.run("profile-preview", profile), {}
             if self.path == "/api/profile-quick-keys":
-                return radio.run("profile-quick-keys", profile), {}
+                return radio.run("profile-quick-keys", profile["profile"] if full else profile), {}
             signature = data.get("signature")
-            if data.get("confirm") != CONFIRM or not isinstance(signature, str) or len(signature) != 64:
+            if data.get("confirm") != (CONFIRM_FULL if full else CONFIRM) or not isinstance(signature, str) or len(signature) != 64:
                 raise ValueError("Preview the location profile and confirm the replacement first.")
             return radio.run("profile-replace", profile, signature), {}
 
@@ -429,6 +448,11 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data.get("plan"), dict):
                 raise ValueError("Preview the changes before writing them")
             return radio.run("dmr-save", update, data["plan"]), {}
+        if self.path == "/api/alert-overview":
+            section = data.get("section")
+            if not isinstance(section, str) or section not in ALERT_SECTIONS:
+                raise ValueError("Choose Fire Tone-Out or weather alerts.")
+            return radio.run("alert-overview", section), {}
         if self.path in {"/api/alert-settings", "/api/alert-settings-save"}:
             target = alert_target(data.get("profile"), data.get("slot"))
             if self.path == "/api/alert-settings":

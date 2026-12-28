@@ -160,6 +160,13 @@ If the app verifies all installed systems but reports unconfirmed quick key stat
 
 A location profile restores supported scan systems and their groups, site data, band plans, channel and talkgroup options, and quick key assignments and states. It requires the same scanner model. Device-wide settings, including the startup message, weather alerts, and Fire Tone-Out, stay on the scanner. The programmer stops before erasing if the current systems cannot be backed up, including systems the scanner reports as protected or unsupported. Use a file from **Download location profile**. CSVs and older **Export channels** snapshots lack settings required for replacement.
 
+### Full scanner backups
+
+Choose **Manage scanner memory → Location profiles → Download full backup** to save scan programming, quick keys, the scanner settings and startup message available to the programmer, all ten Fire Tone-Out slots, and weather settings with all five SAME groups.
+
+To restore, choose the backup JSON and select **Preview replacement**. Review the incoming systems and device settings summary, type `RESTORE FULL BACKUP`, and select **Restore full backup**. Use the same scanner model. The programmer saves a full recovery file on the host before replacing any systems, then verifies settings on readback. A protected or unsupported system can prevent the backup. Firmware and paid upgrades stay with the radio.
+
+
 **Export channels** downloads a JSON snapshot. To add channels, open a CSV from Files, paste CSV text, or select **Load example CSV**. Enter a system name and optionally a system quick key from 0 to 99, select **Preview channels**, then review and confirm **Write new system to scanner**.
 
 ## Export existing conventional memory from the terminal
@@ -366,8 +373,8 @@ The site editor shows settings reported by the scanner for that site. The trunki
 
 ## Fire Tone-Out and weather alerts
 
-- **Fire Tone-Out** opens any of the ten slots. Read the slot, then set the receive frequency, tones in Hz, delay, and alert options. Use the radio's **Tone-Out Standby** menu after saving to monitor that slot.
-- **Weather alerts** edits weather alert priority, delay, attenuation, and analog gain control. Choose a numbered SAME group to edit its name and up to eight six-digit location codes. Keep leading zeros and clear a field to remove a code. Use the scanner's **Weather Alert** menu to select the saved group.
+- **Fire Tone-Out** opens any of the ten slots. **Read all 10 slots** lists them in one table. Read the slot, then set the receive frequency, tones in Hz, delay, and alert options. Use the radio's **Tone-Out Standby** menu after saving to monitor that slot.
+- **Weather alerts** edits weather alert priority, delay, attenuation, and analog gain control. **Read all weather and SAME settings** shows the general settings and all five SAME groups together. Choose a numbered SAME group to edit its name and up to eight six-digit location codes. Keep leading zeros and clear a field to remove a code. Use the scanner's **Weather Alert** menu to select the saved group.
 
 The app verifies changed values by reading them back after each save. The scanner returns to normal scanning after programming.
 

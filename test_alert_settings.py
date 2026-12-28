@@ -62,3 +62,15 @@ class AlertSettingsTests(unittest.TestCase):
         ])
         with self.assertRaisesRegex(ScannerError, "differs from scanner readback"):
             write_alert_settings(radio, target, {"priority": "1"})
+
+    def test_restore_clears_previously_programmed_tone_out_frequency(self):
+        active = "TON,0,Dispatch,01549350,NFM,0,2,1,0,00000,,00000,,,,OFF,0,0,,"
+        empty = active.replace("01549350", "00000000")
+        radio = self.scripted_radio([
+            ("TON,0", active),
+            ("TON,0,,00000000,,,,,,,,,,,,,,,,", "TON,OK"),
+            ("TON,0", empty),
+        ])
+        saved = write_alert_settings(radio, alert_target("tone-out", 10),
+                                     {"frequency": "00000000"}, restoring=True)
+        self.assertEqual(saved, {"frequency": ""})

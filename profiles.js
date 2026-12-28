@@ -6,6 +6,15 @@ const profileStatus = element("profile-status");
 const profileConfirm = element("profile-confirm");
 const profileReplace = element("profile-replace");
 const replacePhrase = "REPLACE SCAN SYSTEMS";
+const restorePhrase = "RESTORE FULL BACKUP";
+
+function isFullBackup(file) {
+  return file.format === "uniden-scanner-backup";
+}
+
+function scanProfile(file) {
+  return isFullBackup(file) ? file.profile : file;
+}
 let pendingProfile = null;
 
 function clearProfilePlan() {
@@ -25,21 +34,26 @@ function listProfileSystems(target, systems) {
   target.replaceChildren(...rows);
 }
 
-element("profile-export").addEventListener("click", () => {
-  run(profileStatus, "Reading scan systems and their settings. This can take a few minutes…", async () => {
-    const response = await request("profile-export");
-    const filename = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition"));
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename ? filename[1] : "uniden-location.json";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    showStatus(profileStatus, "Location profile downloaded.");
+function bindProfileDownload(action, label, fallback) {
+  element(action).addEventListener("click", () => {
+    run(profileStatus, `Reading ${label}. This can take a few minutes…`, async () => {
+      const response = await request(action);
+      const filename = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition"));
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename ? filename[1] : fallback;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      showStatus(profileStatus, action === "full-backup-export" ? "Full backup downloaded." : "Location profile downloaded.");
+    });
   });
-});
+}
+
+bindProfileDownload("profile-export", "scan systems and their settings", "uniden-location.json");
+bindProfileDownload("full-backup-export", "scan programming and device settings", "uniden-full-backup.json");
 
 profileFile.addEventListener("change", () => {
   clearProfilePlan();
@@ -49,12 +63,14 @@ profileFile.addEventListener("change", () => {
 async function openProfileFile() {
   const [file] = profileFile.files;
   if (!file || file.size > 30 * 1024 * 1024) {
-    throw new Error("Choose a location profile under 30 MiB.");
+    throw new Error("Choose a location profile or full backup under 30 MiB.");
   }
   try {
-    return JSON.parse(await file.text());
+    const parsed = JSON.parse(await file.text());
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+    return parsed;
   } catch {
-    throw new Error("The file is not readable JSON. Choose a file saved with Download location profile.");
+    throw new Error("The file is not readable JSON. Choose a location profile or full backup downloaded from the programmer.");
   }
 }
 
@@ -83,7 +99,7 @@ element("profile-quick-keys").addEventListener("click", () => {
   run(profileStatus, "Checking the saved assignments and applying quick key states…", async () => {
     const profile = await openProfileFile();
     const result = await (await request("profile-quick-keys", { profile })).json();
-    showProfileQuickKeyNames(profile, result.enabled);
+    showProfileQuickKeyNames(scanProfile(profile), result.enabled);
     const missing = quickKeyProblems(result);
     showStatus(profileStatus, missing ? `Quick keys still unconfirmed · ${missing}.`
       : `Confirmed ${result.enabled.length} quick keys on and ${result.disabled.length} off.`, Boolean(missing));
@@ -102,14 +118,25 @@ element("profile-preview").addEventListener("click", () => {
     element("profile-summary").textContent =
       `${plan.model} · Remove ${plan.current.length} saved systems · Install ${systems} systems, ` +
       `${sites} sites, ${frequencies} site frequencies, ${channels} conventional channels, and ${talkgroups} talkgroups.`;
-    pendingProfile = { profile, signature: plan.signature };
+    const full = isFullBackup(profile);
+    const phrase = full ? restorePhrase : replacePhrase;
+    if (full) {
+      element("profile-summary").textContent +=
+        ` Also restore ${Object.keys(profile.settings).length} scanner settings and startup lines, 10 Fire Tone-Out slots, weather settings, and 5 SAME groups.`;
+    }
+    element("profile-warning").textContent = full
+      ? "This replaces the saved systems and device settings listed above. A full recovery backup is saved on the computer running the programmer before anything is replaced."
+      : "The programmer saves a recovery profile on the computer running the programmer before replacing the systems. Startup messages, weather alerts, and Fire Tone-Out settings stay on the scanner.";
+    element("profile-confirm-label").textContent = `Type ${phrase} to confirm`;
+    profileReplace.textContent = full ? "Restore full backup" : "Replace scan systems";
+    pendingProfile = { profile, signature: plan.signature, phrase };
     profilePlan.hidden = false;
     showStatus(profileStatus, "");
   });
 });
 
 profileConfirm.addEventListener("input", () => {
-  profileReplace.disabled = !pendingProfile || profileConfirm.value !== replacePhrase;
+  profileReplace.disabled = !pendingProfile || profileConfirm.value !== pendingProfile.phrase;
 });
 
 function resetMemoryAfterProfile() {
@@ -131,8 +158,10 @@ function resetMemoryAfterProfile() {
 }
 
 profileReplace.addEventListener("click", () => {
-  if (!pendingProfile || profileConfirm.value !== replacePhrase) return;
-  const payload = { ...pendingProfile, confirm: replacePhrase };
+  if (!pendingProfile || profileConfirm.value !== pendingProfile.phrase) return;
+  const { profile, signature, phrase } = pendingProfile;
+  const payload = { profile, signature, confirm: phrase };
+  const full = isFullBackup(profile);
   clearProfilePlan();
   run(profileStatus, "Saving a recovery profile, then replacing the scanner’s programming. Keep the scanner connected…", async () => {
     let result;
@@ -140,15 +169,22 @@ profileReplace.addEventListener("click", () => {
       result = await (await request("profile-replace", payload)).json();
     } finally {
       resetMemoryAfterProfile();
+      if (full) {
+        for (const id of ["settings-form", "tone-out-form", "weather-form", "tone-out-overview", "weather-overview"]) {
+          element(id).hidden = true;
+        }
+        for (const id of ["settings-status", "tone-out-status", "weather-status"]) showStatus(element(id), "");
+      }
     }
-    const installed = `Installed and verified ${result.counts.systems} systems. Recovery profile on the host at ${result.backup}.`;
+    const messages = [`Installed and verified ${result.counts.systems} systems.`];
+    if (result.device_restored) messages.push("Scanner settings and alerts verified.");
+    if (result.device_error) messages.push(`Device settings restore stopped · ${result.device_error}`);
     const trouble = result.quick_keys_error || (result.quick_keys && quickKeyProblems(result.quick_keys));
-    if (trouble) {
-      showStatus(profileStatus, `${installed} Quick keys still unconfirmed · ${trouble} Use Apply quick key states only to retry.`, true);
-      return;
-    }
-    profileFile.value = "";
-    if (result.quick_keys) showProfileQuickKeyNames(payload.profile, result.quick_keys.enabled);
-    showStatus(profileStatus, installed);
+    if (trouble) messages.push(`Quick keys still unconfirmed · ${trouble} Use Apply quick key states only to retry.`);
+    const needsAttention = Boolean(trouble || result.device_error);
+    messages.push(`Recovery file on the host at ${result.backup}.`);
+    if (!needsAttention) profileFile.value = "";
+    if (result.quick_keys) showProfileQuickKeyNames(scanProfile(profile), result.quick_keys.enabled);
+    showStatus(profileStatus, messages.join(" "), needsAttention);
   });
 });

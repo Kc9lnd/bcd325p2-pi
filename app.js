@@ -604,6 +604,8 @@ function bindSettingsEditor(prefix, endpoint, selector = null, getTarget = () =>
           element(`${prefix}-field-${setting.key}`).value = setting.value;
         }
       }
+      const overview = element(`${prefix}-overview`);
+      if (overview) overview.hidden = true;
       showStatus(settingsStatus, "Settings saved and verified.");
     });
   });
@@ -616,6 +618,68 @@ bindSettingsEditor("tone-out", "alert-settings", toneOutSlot,
 const weatherSlot = element("weather-slot");
 bindSettingsEditor("weather", "alert-settings", weatherSlot,
   () => weatherSlot.value ? {profile: "same", slot: Number(weatherSlot.value)} : {profile: "weather"});
+
+function alertOverviewTable(entries, title) {
+  const columns = new Map();
+  for (const entry of entries) {
+    for (const setting of entry.settings) columns.set(setting.key, setting.label);
+  }
+  const scroll = document.createElement("div");
+  scroll.className = "table-scroll";
+  scroll.tabIndex = 0;
+  scroll.setAttribute("role", "region");
+  scroll.setAttribute("aria-label", title);
+  const table = document.createElement("table");
+  const caption = table.createCaption();
+  caption.textContent = title;
+  const header = table.createTHead().insertRow();
+  for (const label of ["Entry", ...columns.values()]) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    header.append(cell);
+  }
+  const rows = table.createTBody();
+  for (const entry of entries) {
+    const row = rows.insertRow();
+    const heading = document.createElement("th");
+    heading.scope = "row";
+    heading.textContent = entry.label;
+    row.append(heading);
+    const settings = new Map(entry.settings.map(setting => [setting.key, setting]));
+    for (const key of columns.keys()) {
+      const setting = settings.get(key);
+      const choice = setting?.choices?.find(item => item.value === setting.value);
+      row.insertCell().textContent = choice?.label ?? (setting?.value || "—");
+    }
+  }
+  scroll.append(table);
+  return scroll;
+}
+
+function bindAlertOverview(prefix, section) {
+  const overview = element(`${prefix}-overview`);
+  const status = element(`${prefix}-status`);
+  element(`read-all-${prefix}`).addEventListener("click", () => {
+    if (operationActive) return;
+    overview.hidden = true;
+    run(status, "Reading saved alert settings…", async () => {
+      const result = await (await request("alert-overview", { section })).json();
+      if (section === "tone_out") {
+        overview.replaceChildren(alertOverviewTable(result.tone_out, "All Fire Tone-Out slots"));
+      } else {
+        const [weather, ...groups] = result.weather;
+        overview.replaceChildren(alertOverviewTable([weather], "Weather settings"),
+                                 alertOverviewTable(groups, "All SAME groups"));
+      }
+      overview.hidden = false;
+      showStatus(status, section === "tone_out" ? "All 10 slots loaded." : "Weather settings and all five SAME groups loaded.");
+    });
+  });
+}
+
+bindAlertOverview("tone-out", "tone_out");
+bindAlertOverview("weather", "weather");
 
 function siteOptionFields(quickKeySelect) {
   const fields = document.createElement("div");

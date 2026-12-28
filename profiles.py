@@ -427,7 +427,7 @@ def save_backup(profile):
     return backup.name
 
 
-def replacement(radio, firmware, profile, confirmed=None):
+def replacement(radio, firmware, profile, confirmed=None, *, backup_contents=capture, backup_signature=None):
     counts = validate_profile(profile)
     if profile["model"] != radio.model:
         raise ValueError(f"This file is for {profile['model']}. The connected scanner is {radio.model}.")
@@ -442,11 +442,13 @@ def replacement(radio, firmware, profile, confirmed=None):
                      for system in profile["systems"]],
         "counts": counts,
     }
+    if backup_signature is not None:
+        plan["signature"] = content_signature([plan["signature"], backup_signature])
     if confirmed is None:
         return plan
     if not isinstance(confirmed, str) or confirmed != plan["signature"]:
         raise ScannerError("The profile or scanner system list changed. Preview the replacement again.")
-    backup = save_backup(capture(radio, firmware, roster))
+    backup = save_backup(backup_contents(radio, firmware, roster))
     try:
         preflight_dmr(radio, profile["systems"], roster)
     except (ScannerError, OSError) as error:

@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.17.3</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.18.0</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -616,11 +616,12 @@
       </section>
       <section class="preview" aria-labelledby="location-profile-title">
         <h3 id="location-profile-title">Location profiles</h3>
-        <p>Save the scanner’s current programming to a file, or replace all saved scan systems with a profile for this scanner model.</p>
+        <p>Save scan programming as a location profile. A full backup also includes scanner settings, the startup message, Fire Tone-Out slots, weather settings, and SAME groups supported by the programmer. Restore on the same scanner model.</p>
         <div class="actions">
           <button id="profile-export" type="button">Download location profile</button>
+          <button id="full-backup-export" type="button">Download full backup</button>
         </div>
-        <label for="profile-file">Choose or drop a location profile</label>
+        <label for="profile-file">Choose or drop a location profile or full backup</label>
         <input id="profile-file" type="file" accept=".json,application/json">
         <div class="actions">
           <button id="profile-preview" type="button">Preview replacement</button>
@@ -630,8 +631,8 @@
           <p id="profile-summary"></p>
           <details><summary>Systems to remove</summary><ul id="profile-current"></ul></details>
           <details><summary>Systems to install</summary><ul id="profile-incoming"></ul></details>
-          <p>The programmer saves a recovery profile on the computer running the programmer before replacing the systems. Startup messages, weather alerts, and Fire Tone-Out settings stay on the scanner.</p>
-          <label for="profile-confirm">Type REPLACE SCAN SYSTEMS to confirm</label>
+          <p id="profile-warning">The programmer saves a recovery profile on the computer running the programmer before replacing the systems. Startup messages, weather alerts, and Fire Tone-Out settings stay on the scanner.</p>
+          <label id="profile-confirm-label" for="profile-confirm">Type REPLACE SCAN SYSTEMS to confirm</label>
           <input id="profile-confirm" type="text" autocomplete="off" spellcheck="false">
           <div class="actions">
             <button id="profile-replace" type="button" class="danger" disabled>Replace scan systems</button>
@@ -759,8 +760,10 @@
           <option>6</option><option>7</option><option>8</option><option>9</option><option>10</option>
         </select>
         <button id="read-tone-out" type="button">Read Tone-Out slot</button>
+        <button id="read-all-tone-out" type="button">Read all 10 slots</button>
       </div>
       <p class="feedback" id="tone-out-status" role="status"></p>
+      <div id="tone-out-overview" class="preview" hidden></div>
       <form id="tone-out-form" hidden>
         <div class="settings-grid" id="tone-out-fields"></div>
         <div class="actions"><button class="primary" type="submit">Save Tone-Out slot</button></div>
@@ -779,8 +782,10 @@
           <option value="5">SAME group 5</option>
         </select>
         <button id="read-weather" type="button">Read selected settings</button>
+        <button id="read-all-weather" type="button">Read all weather and SAME settings</button>
       </div>
       <p class="feedback" id="weather-status" role="status"></p>
+      <div id="weather-overview" class="preview" hidden></div>
       <form id="weather-form" hidden>
         <div class="settings-grid" id="weather-fields"></div>
         <div class="actions"><button class="primary" type="submit">Save weather settings</button></div>

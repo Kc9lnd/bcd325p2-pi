@@ -140,7 +140,32 @@ def read_alert_settings(radio, target):
     return settings
 
 
-def write_alert_settings(radio, target, changes):
+def alert_snapshot(radio, sections):
+    return {
+        section: [{"label": label, "settings": read_alert_settings(radio, target)}
+                  for label, target in ALERT_SECTIONS[section]]
+        for section in sections
+    }
+
+
+ALERT_SECTIONS = {
+    "tone_out": [(f"Tone-Out slot {slot}", alert_target("tone-out", slot))
+                 for slot in range(1, 11)],
+    "weather": [("Weather settings", alert_target("weather", None)),
+                *((f"SAME group {slot}", alert_target("same", slot)) for slot in range(1, 6))],
+}
+
+
+def backup_alert_value(command, key, value):
+    # Empty write fields mean unchanged, so use explicit values to clear a slot.
+    if value == "" and key == "name":
+        return " "
+    if value == "" and key == "frequency":
+        return "00000000"
+    return wire_value(command, key, value)
+
+
+def write_alert_settings(radio, target, changes, *, restoring=False):
     command, args, slots = target
     current = read_values(radio, target)
     if changes.keys() - current.keys():
@@ -149,7 +174,8 @@ def write_alert_settings(radio, target, changes):
     confirmed = read_values(radio, target)
     for key, expected in changes.items():
         try:
-            actual = wire_value(command, key, confirmed.get(key))
+            encode = backup_alert_value if restoring else wire_value
+            actual = encode(command, key, confirmed.get(key))
         except ValueError:
             actual = None
         if actual != expected:
