@@ -257,6 +257,18 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 .scanner-signal > :nth-child(4) { height: 14px; }
 .scanner-signal > :nth-child(5) { height: 17px; }
 .scanner-signal > .signal-active { opacity: 1; }
+.scanner-signal-inline {
+  gap: 0.05rem;
+  width: 100%;
+  margin-inline-start: 0;
+  vertical-align: baseline;
+  color: inherit;
+}
+.scanner-signal-inline > span { flex: 1; width: auto; height: 0.2rem; opacity: 0; }
+.scanner-signal-inline > :nth-child(2) { height: 0.3rem; }
+.scanner-signal-inline > :nth-child(3) { height: 0.4rem; }
+.scanner-signal-inline > :nth-child(4) { height: 0.5rem; }
+.scanner-signal-inline > :nth-child(5) { height: 0.6rem; }
 .live-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .live-keys button { padding-inline: 8px; }
 .live-keys .live-select { grid-column: 1 / -1; }

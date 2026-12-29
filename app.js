@@ -141,17 +141,17 @@ function showConnection(scanner) {
   details.hidden = false;
 }
 
-function renderSignal(level) {
-  if (!Number.isInteger(level) || level < 0 || level > liveSignal.children.length) {
-    liveSignal.hidden = true;
+function renderSignal(level, indicator = liveSignal) {
+  if (!Number.isInteger(level) || level < 0 || level > indicator.children.length) {
+    indicator.hidden = true;
     return;
   }
-  liveSignal.hidden = false;
-  const label = `Signal strength: ${level} of ${liveSignal.children.length} bars`;
-  if (liveSignal.getAttribute("aria-label") === label) return;
-  liveSignal.setAttribute("aria-label", label);
-  liveSignal.title = label;
-  Array.from(liveSignal.children).forEach((bar, index) => {
+  indicator.hidden = false;
+  const label = `Signal strength: ${level} of ${indicator.children.length} bars`;
+  if (indicator.getAttribute("aria-label") === label) return;
+  indicator.setAttribute("aria-label", label);
+  indicator.title = label;
+  Array.from(indicator.children).forEach((bar, index) => {
     bar.classList.toggle("signal-active", index < level);
   });
 }
@@ -159,7 +159,7 @@ function renderSignal(level) {
 function renderDisplay(display) {
   liveScreen.classList.toggle("scanner-lcd-lit", display.backlight_on === true);
   liveScreen.dataset.lightColor = display.backlight_on ? display.backlight_color ?? "" : "";
-  renderSignal(display.signal);
+  renderSignal(display.connection?.model === "BCD996P2" ? null : display.signal);
   const fingerprint = JSON.stringify(display);
   if (lastDisplay === fingerprint) return;
   lastDisplay = fingerprint;
@@ -182,10 +182,18 @@ function renderDisplay(display) {
       if (glyph) {
         cell.classList.add("scanner-lcd-glyph");
         cell.style.setProperty("--glyph-cells", glyph.cells);
-        cell.title = glyph.label;
-        const label = document.createElement("span");
-        label.textContent = glyph.text;
-        cell.append(label);
+        if (glyph.kind === "signal") {
+          const signal = liveSignal.cloneNode(true);
+          signal.removeAttribute("id");
+          signal.classList.add("scanner-signal-inline");
+          renderSignal(display.signal, signal);
+          cell.append(signal);
+        } else {
+          cell.title = glyph.label;
+          const label = document.createElement("span");
+          label.textContent = glyph.text;
+          cell.append(label);
+        }
       } else {
         cell.textContent = text[index];
       }
@@ -210,9 +218,11 @@ function showDisplayError(error) {
   liveScreen.classList.remove("scanner-lcd-lit");
   liveScreen.dataset.lightColor = "";
   renderSignal(null);
+  for (const signal of liveScreen.querySelectorAll(".scanner-signal-inline")) signal.hidden = true;
+  lastDisplay = "";
   const message = `Display unavailable. ${error}`;
   if (liveStatus.textContent !== message) showStatus(liveStatus, message, true);
-  if (!lastDisplay) element("live-lines").textContent = "No LCD data";
+  if (!element("live-lines").firstElementChild) element("live-lines").textContent = "No LCD data";
 }
 
 function refreshDisplay() {

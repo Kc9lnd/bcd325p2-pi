@@ -40,7 +40,7 @@ MOBILE_LCD_GLYPHS = {
     "\xcc": ("°", "Degrees", False),
     "\xcd\xce\xcf": ("REP", "Repeater reverse", False),
 }
-MOBILE_LCD_SYMBOLS = re.compile("|".join(map(re.escape, MOBILE_LCD_GLYPHS)))
+MOBILE_LCD_SYMBOLS = re.compile(r"(?P<signal>[\xa6-\xad]{1,2})|" + "|".join(map(re.escape, MOBILE_LCD_GLYPHS)))
 SERIAL_INSTALL = "Install Python serial support with: sudo apt install python3-serial"
 LIVE_KEYS = {
     "scan": "S",
@@ -334,9 +334,13 @@ class Scanner:
             if self.model == MOBILE_MODEL and size == "0":
                 glyphs = []
                 for match in MOBILE_LCD_SYMBOLS.finditer(raw):
-                    text, label, reverse = MOBILE_LCD_GLYPHS[match[0]]
-                    glyphs.append({"start": match.start(), "cells": len(match[0]),
-                                   "text": text, "label": label, "reverse": reverse})
+                    glyph = {"start": match.start(), "cells": len(match[0])}
+                    if match.lastgroup == "signal":
+                        glyph["kind"] = "signal"
+                    else:
+                        text, label, reverse = MOBILE_LCD_GLYPHS[match[0]]
+                        glyph.update(text=text, label=label, reverse=reverse)
+                    glyphs.append(glyph)
                 if glyphs:
                     row["glyphs"] = glyphs
             rows.append(row)
