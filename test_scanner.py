@@ -95,6 +95,22 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(radio.live_display()["signal"], 2)
         self.assertEqual(list(radio.control_channel_messages), [stream[:-1].decode()] * 3)
 
+    def test_live_display_recovers_replies_attached_to_control_channel_lines(self):
+        stream = b"P25,3C000032B0"
+        normal_message = b"P25,BB0000BEE002B00481602B8D,WACN-BEE00\r"
+        radio = self.radio([
+            ("MDL", [b"P2MDL,BCD996P2\r"]),
+            ("VER", [normal_message, stream + b"VER,Version 1.10.00\r"]),
+            ("STS", [stream + b"STS,0000,SCAN,,System,,Group,,Channel,,0,0,0,0,0,0,2,BLUE,2\r"]),
+        ])
+        self.assertEqual(radio.identify(), "Version 1.10.00")
+        self.assertEqual(radio.model, "BCD996P2")
+        self.assertEqual(radio.live_display()["signal"], 2)
+        self.assertEqual(list(radio.control_channel_messages), [normal_message[:-1].decode()])
+        radio = self.radio([("MDL", [stream + b"MDL,BCD996P2\r"]),
+                            ("VER", "VER,Version 1.10.00")])
+        self.assertEqual(radio.identify(), "Version 1.10.00")
+
     def test_live_display_reports_control_channel_stream_without_reply(self):
         stream = b"MOT,15C,0,D110\r"
         for replies in ([stream, b"\r"], [stream] * 130):

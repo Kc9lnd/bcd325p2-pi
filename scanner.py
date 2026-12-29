@@ -24,6 +24,11 @@ MOBILE_ONLY_KEYS = {"priority": ("P", "P"), "weather": ("W", "P"),
 MOBILE_KEYS = {"light": "V", "scroll-press": "F"}
 MOBILE_LCD_COLORS = {"BLUE", "RED", "MAGENTA", "GREEN", "CYAN", "YELLOW", "WHITE"}
 CONTROL_CHANNEL_PREFIXES = (b"MOT,", b"EDW,", b"EDN,", b"LTR,", b"P25,")
+EMBEDDED_LIVE_REPLIES = {
+    "MDL": re.compile(rb"MDL,BCD(?:325|996)P2\r\Z"),
+    "VER": re.compile(rb"VER,Version [0-9]+(?:\.[0-9]+)+\r\Z"),
+    "STS": re.compile(rb"STS,[01]{4,8},(?:[^\r]*,){14,}[^\r]*\r\Z"),
+}
 # Small-font LCD symbols shared by the BCD325P2 and BCD996P2.
 LCD_GLYPHS = {
     "\x80": ("█", "Activity", False),
@@ -294,14 +299,25 @@ class Scanner:
         if self.port.write(request) != len(request):
             raise ScannerError(f"{command}: incomplete serial write")
         reply = self.port.read_until(b"\r", size=4096)
-        if command in ("MDL", "VER", "STS"):
+        embedded_reply = EMBEDDED_LIVE_REPLIES.get(command)
+        if embedded_reply:
             deadline = monotonic() + 1.0
+            expected_prefix = command.encode("ascii") + b","
             saw_control_channel = False
             for _ in range(128):
                 reply = reply.lstrip(b"\n")
                 if not reply.endswith(b"\r"):
                     break
-                if reply.startswith(CONTROL_CHANNEL_PREFIXES):
+                stream_line = reply.startswith(CONTROL_CHANNEL_PREFIXES)
+                if not reply.startswith(expected_prefix):
+                    # A reply can interrupt the stream before it finishes even the prefix.
+                    match = embedded_reply.search(reply)
+                    if match and match.start() and (stream_line or any(
+                        prefix.startswith(reply[:match.start()]) for prefix in CONTROL_CHANNEL_PREFIXES
+                    )):
+                        reply = match[0]
+                        break
+                if stream_line:
                     saw_control_channel = True
                     self.control_channel_messages.append(reply[:-1].decode("ascii", errors="replace"))
                 elif reply.strip(b"\r\t "):
