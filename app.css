@@ -230,6 +230,11 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
   letter-spacing: 0;
 }
 .scanner-lcd-glyph > span { font-size: .68em; font-weight: 700; }
+.scanner-lcd-nfm { display: inline-flex; justify-content: center; }
+.scanner-lcd-nfm > span {
+  font-size: .95em;
+  transform: scaleX(.8);
+}
 .scanner-trunking-activity {
   display: inline-flex;
   align-items: end;

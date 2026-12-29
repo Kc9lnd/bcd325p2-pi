@@ -125,6 +125,43 @@ class ScannerTests(unittest.TestCase):
                 self.assertEqual(frame["signal"], 2)
                 self.assertTrue(frame["backlight_on"])
 
+    def test_mobile_display_renders_nfm_when_the_scanner_sends_it(self):
+        def status(detail):
+            rows = ["", "Site 2-1", "Talkgroup", detail, "S0:1", "GRP"]
+            cells = ",".join(f"{row:<16}," for row in rows)
+            return f"STS,011000,{cells},1,0,0,0,0,0,3,BLUE,2".encode("latin-1")
+
+        radio = self.radio([
+            ("STS", status("  \x9d\x9e\xcb\xd7 P25")),
+            ("STS", status("  \x9d\x9e\xa3\xa4\xa5")),
+            ("STS", status("UID: 123456")),
+        ])
+        radio.model = "BCD996P2"
+        status_row = radio.live_display()["rows"][3]
+        self.assertEqual(status_row["glyphs"], [
+            {"start": 2, "cells": 2, "text": "NFM", "label": "Narrowband FM", "reverse": False},
+        ])
+        self.assertEqual(status_row["text"][4:10], "   P25")
+        attenuation_row = radio.live_display()["rows"][3]
+        self.assertEqual([(glyph["start"], glyph["text"]) for glyph in attenuation_row["glyphs"]],
+                         [(2, "NFM"), (4, "ATT")])
+        uid_row = radio.live_display()["rows"][3]
+        self.assertEqual(uid_row["text"].strip(), "UID: 123456")
+        self.assertNotIn("glyphs", uid_row)
+
+    def test_display_renders_scan_direction_in_large_lcd_rows(self):
+        for label in ("ID SCAN", "ID SEARCH"):
+            for wire_arrow, arrow in (("\x81", "↑"), ("\x82", "↓")):
+                with self.subTest(label=label, arrow=arrow):
+                    rows = ["", "Site 2-1", f" {label:<10} {wire_arrow}", "", "S0:1", "GRP"]
+                    cells = ",".join(f"{row:<16}," for row in rows)
+                    status = f"STS,011000,{cells},0,0,0,0,0,0,3,BLUE,2".encode("latin-1")
+                    radio = self.radio([("STS", status)])
+                    radio.model = "BCD996P2"
+                    row = radio.live_display()["rows"][2]
+                    self.assertTrue(row["large"])
+                    self.assertEqual(row["text"].strip(), f"{label:<10} {arrow}")
+
     def test_mobile_display_reads_close_call_icon_independently_of_led(self):
         def status(top_tiles, bottom_tiles, led):
             rows = [f"  {top_tiles} Scan", f"  {bottom_tiles} GPS", "Channel", "S0:1"]

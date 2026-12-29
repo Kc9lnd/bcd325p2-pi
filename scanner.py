@@ -21,6 +21,8 @@ MOBILE_ONLY_KEYS = {"priority": ("P", "P"), "weather": ("W", "P"),
                     "system-hold": ("H", "L"), "function-lock": ("F", "L")}
 MOBILE_KEYS = {"light": "V", "scroll-press": "F"}
 MOBILE_LCD_COLORS = {"BLUE", "RED", "MAGENTA", "GREEN", "CYAN", "YELLOW", "WHITE"}
+# Direction arrows share the same character codes in both LCD fonts.
+LCD_LARGE_ARROWS = str.maketrans({"\x81": "↑", "\x82": "↓"})
 # Small-font LCD symbols shared by the BCD325P2 and BCD996P2.
 LCD_GLYPHS = {
     "\x80": ("█", "Activity", False),
@@ -30,6 +32,7 @@ LCD_GLYPHS = {
     "\x8c": ("P", "Priority channel", True),
     "\x8d\x8e\x8f\x90": ("HOLD", "Hold", False),
     "\x95\x96\x97": ("L/O", "Lockout", False),
+    "\x9d\x9e": ("NFM", "Narrowband FM", False),
     "\xa1\xa2": ("PRI", "Priority scan", False),
     "\xa3\xa4\xa5": ("ATT", "Attenuation", False),
     "\xbb\xbc": ("MUTE", "Mute", False),
@@ -339,7 +342,8 @@ class Scanner:
         rows = []
         for index, size in enumerate(form):
             raw, style = fields[2 * index:2 * index + 2]
-            row = {"text": re.sub(r"[^ -~]", "·", raw), "style": style, "large": size == "1"}
+            display_text = raw.translate(LCD_LARGE_ARROWS) if size == "1" else raw
+            row = {"text": re.sub(r"[^ -~↑↓]", "·", display_text), "style": style, "large": size == "1"}
             if size == "0":
                 glyphs = []
                 for match in LCD_SYMBOLS.finditer(raw):
@@ -357,6 +361,14 @@ class Scanner:
                     glyphs.append(glyph)
                 if glyphs:
                     row["glyphs"] = glyphs
+                    for glyph, next_glyph in zip(glyphs, glyphs[1:] + [{"start": len(raw)}]):
+                        if glyph.get("text") != "NFM":
+                            continue
+                        start = glyph["start"] + glyph["cells"]
+                        end = next_glyph["start"]
+                        # Hide a pair of undecoded cells immediately following NFM.
+                        detail = re.sub(r"^( *)(··)(?!·)", r"\1  ", row["text"][start:end])
+                        row["text"] = row["text"][:start] + detail + row["text"][end:]
             rows.append(row)
         signal_index = rows_end + 6
         # The handheld protocol lists five fields before the signal level,

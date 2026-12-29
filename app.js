@@ -213,6 +213,7 @@ function renderDisplay(display) {
           cell.title = glyph.label;
           const label = document.createElement("span");
           label.textContent = glyph.text;
+          if (glyph.text === "NFM") cell.classList.add("scanner-lcd-nfm");
           cell.append(label);
         }
       } else {
