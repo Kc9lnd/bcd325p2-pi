@@ -301,3 +301,24 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
   overflow-wrap: anywhere;
 }
 #enabled-quick-keys-list li + li { margin-top: 4px; }
+
+.scanner-lcd-lit[data-light-color] {
+  --lcd-text: #161321;
+  --lcd-indicators: #292234;
+}
+.scanner-lcd-lit[data-light-color=""] {
+  --lcd-text: #29120d;
+  --lcd-indicators: #492018;
+}
+.scanner-lcd-lit[data-light-color="blue"] { --lcd-bg: #92b8ff; }
+.scanner-lcd-lit[data-light-color="red"] { --lcd-bg: #ff9c86; }
+.scanner-lcd-lit[data-light-color="magenta"] { --lcd-bg: #eeaaff; }
+.scanner-lcd-lit[data-light-color="green"] { --lcd-bg: #a4e5a1; }
+.scanner-lcd-lit[data-light-color="cyan"] { --lcd-bg: #8be3ea; }
+.scanner-lcd-lit[data-light-color="yellow"] { --lcd-bg: #f5e88a; }
+.scanner-lcd-lit[data-light-color="white"] { --lcd-bg: #f5f5f5; }
+.scanner-lcd-lit[data-light-color]:not([data-light-color=""]) {
+  border-color: var(--lcd-bg);
+  box-shadow: none;
+}
+#settings-fields > details { grid-column: 1 / -1; }

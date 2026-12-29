@@ -1,8 +1,8 @@
 """Restorable backups of scan programming and device settings exposed by the app."""
-from alert_settings import ALERT_SECTIONS, backup_alert_value, read_values, write_alert_settings
+from alert_settings import ALERT_SECTIONS, alert_slots, backup_alert_value, read_values, write_alert_settings
 from profiles import capture, content_signature, replacement, validate_profile
 from radio_settings import read_settings, validate_settings, write_settings
-from scanner import ScannerError
+from scanner import MOBILE_MODEL, ScannerError
 
 FORMAT = "uniden-scanner-backup"
 CONFIRM_FULL = "RESTORE FULL BACKUP"
@@ -15,7 +15,7 @@ def is_full_backup(value):
 def validate_backup(backup):
     if (not is_full_backup(backup)
             or backup.keys() != {"format", "version", "model", "profile", "settings", "alerts", "checksum"}
-            or type(backup["version"]) is not int or backup["version"] != 1):
+            or type(backup["version"]) is not int or backup["version"] not in (1, 2)):
         raise ValueError("Choose a file saved with Download full backup.")
     if content_signature({key: value for key, value in backup.items() if key != "checksum"}) != backup["checksum"]:
         raise ValueError("The full backup changed or is damaged.")
@@ -32,11 +32,13 @@ def validate_backup(backup):
         values = alerts[section]
         if not isinstance(values, list) or len(values) != len(entries):
             raise ValueError("The backup is missing one or more alert slots.")
-        for saved, (label, (command, _, slots)) in zip(values, entries):
-            if not isinstance(saved, dict) or saved.keys() != {key for key in slots if key}:
+        for saved, (label, target) in zip(values, entries):
+            model = backup["model"] if backup["version"] >= 2 else None
+            keys = {key for key in alert_slots(target, model) if key}
+            if not isinstance(saved, dict) or saved.keys() != keys:
                 raise ValueError(f"{label} has missing or unknown settings.")
             for key, value in saved.items():
-                backup_alert_value(command, key, value)
+                backup_alert_value(target[0], key, value, backup["model"])
 
 
 def read_device(radio):
@@ -46,7 +48,7 @@ def read_device(radio):
         alerts[section] = []
         for label, target in entries:
             values = read_values(radio, target)
-            missing = {key for key in target[2] if key} - values.keys()
+            missing = {key for key in alert_slots(target, radio.model) if key} - values.keys()
             if missing:
                 raise ScannerError(f"{label} could not be fully read. Missing fields: {', '.join(sorted(missing))}.")
             alerts[section].append(values)
@@ -54,7 +56,8 @@ def read_device(radio):
 
 
 def package(profile, settings, alerts):
-    payload = {"format": FORMAT, "version": 1, "model": profile["model"],
+    version = 2 if profile["model"] == MOBILE_MODEL else 1
+    payload = {"format": FORMAT, "version": version, "model": profile["model"],
                "profile": profile, "settings": settings, "alerts": alerts}
     backup = {**payload, "checksum": content_signature(payload)}
     validate_backup(backup)
@@ -87,8 +90,7 @@ def restore_device(radio, backup):
         raise ScannerError("The scanner did not report every setting in this backup.")
     for section, entries in ALERT_SECTIONS.items():
         for (label, target), saved, current in zip(entries, backup["alerts"][section], alerts[section]):
-            command = target[0]
-            changes = {key: backup_alert_value(command, key, value)
+            changes = {key: backup_alert_value(target[0], key, value, backup["model"])
                        for key, value in saved.items() if value != current[key]}
             if changes:
                 try:
@@ -101,5 +103,8 @@ def restore_device(radio, backup):
     confirmed_settings, confirmed_alerts = read_device(radio)
     if any(confirmed_settings.get(key) != value for key, value in backup["settings"].items()):
         raise ScannerError("One or more scanner settings differ from the backup on readback.")
-    if confirmed_alerts != backup["alerts"]:
+    if any(actual.get(key) != value
+           for section, entries in backup["alerts"].items()
+           for saved, actual in zip(entries, confirmed_alerts[section])
+           for key, value in saved.items()):
         raise ScannerError("One or more alert settings differ from the backup on readback.")

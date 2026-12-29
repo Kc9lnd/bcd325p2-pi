@@ -124,6 +124,9 @@ let liveTimer;
 let lastDisplay = "";
 
 function showConnection(scanner) {
+  const mobile = scanner.model === "BCD996P2";
+  element("mobile-keypad").hidden = !mobile;
+  document.querySelector('[data-live-key="scan"]').textContent = mobile ? "Scan / Search" : "Scan";
   const label = `Uniden ${scanner.model}`;
   const model = element("scanner-model");
   if (model.textContent !== label) model.textContent = label;
@@ -155,6 +158,7 @@ function renderSignal(level) {
 
 function renderDisplay(display) {
   liveScreen.classList.toggle("scanner-lcd-lit", display.backlight_on === true);
+  liveScreen.dataset.lightColor = display.backlight_on ? display.backlight_color ?? "" : "";
   renderSignal(display.signal);
   const fingerprint = JSON.stringify(display);
   if (lastDisplay === fingerprint) return;
@@ -183,12 +187,16 @@ function renderDisplay(display) {
   indicators.textContent = [
     display.receiving && "Receiving",
     display.battery_low && "Low battery",
+    display.close_call && "Close Call",
+    display.weather_alert && (display.weather_alert === "1" ? "Weather alert" : `Weather alert ${display.weather_alert}`),
+    display.alert && !display.weather_alert && "Alert",
   ].filter(Boolean).join(" · ");
   indicators.hidden = !indicators.textContent;
 }
 
 function showDisplayError(error) {
   liveScreen.classList.remove("scanner-lcd-lit");
+  liveScreen.dataset.lightColor = "";
   renderSignal(null);
   const message = `Display unavailable. ${error}`;
   if (liveStatus.textContent !== message) showStatus(liveStatus, message, true);
@@ -544,6 +552,15 @@ function bindSettingsEditor(prefix, endpoint, selector = null, getTarget = () =>
         hint.textContent = "Enter six digits per box, including any leading zero. Clear a box to remove its code.";
         codeFields.append(legend, hint);
       }
+      let bands;
+      if (settings.some(setting => setting.key.startsWith("band_"))) {
+        const section = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "Receive band defaults";
+        bands = document.createElement("div");
+        bands.className = "settings-grid";
+        section.append(summary, bands);
+      }
       for (const setting of settings) {
         const field = document.createElement("div");
         const select = document.createElement(setting.choices ? "select" : "input");
@@ -571,10 +588,12 @@ function bindSettingsEditor(prefix, endpoint, selector = null, getTarget = () =>
         field.append(label, select);
         const isSameCode = codeFields && setting.key.startsWith("fips_");
         if (isSameCode) select.setAttribute("aria-describedby", "weather-code-hint");
-        (isSameCode ? codeFields : grid).append(field);
+        const destination = setting.key.startsWith("band_") ? bands : isSameCode ? codeFields : grid;
+        destination.append(field);
         if (codeFields && setting.key === "name") field.className = "weather-group-name";
       }
       if (codeFields && codeFields.children.length > 2) grid.append(codeFields);
+      if (bands) grid.append(bands.parentElement);
       element(`${prefix}-fields`).replaceChildren(grid);
       settingsForm.hidden = false;
       showStatus(settingsStatus, "Settings loaded.");

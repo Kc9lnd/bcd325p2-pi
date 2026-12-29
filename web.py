@@ -26,7 +26,7 @@ from profiles import CONFIRM, apply_quick_key_states, capture, replacement, vali
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
 from trunk import TRUNK_TYPES, program_trunk, validate_p25, validate_trunk
 from rr_import import apply_import, parse_channels, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
-from scanner import (CTCSS_TONES, DCS_CODES, BAUD_RATES, LIVE_KEYS, MODEL, ScannerError, connect, display_mhz,
+from scanner import (CTCSS_TONES, DCS_CODES, BAUD_RATES, LIVE_KEYS, MOBILE_MODEL, MOBILE_ONLY_KEYS, MODEL, ScannerError, connect, display_mhz,
                      find_scanner_port, name, parse_csv)
 
 TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
@@ -342,7 +342,7 @@ class Handler(BaseHTTPRequestHandler):
             return radio.run("live-display"), {}
         if self.path == "/api/live-key":
             key = data.get("key")
-            if not isinstance(key, str) or key not in LIVE_KEYS:
+            if not isinstance(key, str) or (key not in LIVE_KEYS and key not in MOBILE_ONLY_KEYS):
                 raise ValueError("Choose a scanner control shown on the page.")
             return radio.run("live-key", key), {}
         if self.path == "/api/live-volume":
@@ -478,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(system, str) or not isinstance(text, str):
             raise ValueError("Enter a system name and choose a CSV file.")
         system = name(system)
-        groups = parse_csv(io.StringIO(text.removeprefix("\ufeff"), newline=""))
+        groups = parse_csv(io.StringIO(text.removeprefix("\ufeff"), newline=""), MOBILE_MODEL)
         quick_key = data.get("quick_key")
         if quick_key is not None and (type(quick_key) is not int or not 0 <= quick_key <= 99):
             raise ValueError("Choose a system quick key from 0 to 99.")

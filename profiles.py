@@ -11,7 +11,7 @@ from dmr import RAW_COLOR_SENTINEL, write_dmr_frequency
 from memory import (BAND_PLANS, CONTAINERS, ROWS, SYSTEMS, band_rows, containers,
                     content_signature, copy_wire_fields, encode_band_row, get_rows,
                     read_details, site_copy_fields, site_frequency_fields, system_summary)
-from scanner import (AUDIO, MODES, SUPPORTED_MODELS, ScannerError, apply_channel_options,
+from scanner import (AUDIO, MODEL, MODES, SUPPORTED_MODELS, ScannerError, apply_channel_options,
                      display_mhz, frequency, name, read_channel_options)
 from trunk import TRN_FIELD_COUNT
 
@@ -192,7 +192,7 @@ def band_arguments(kind, site):
     return args
 
 
-def validate_rows(rows, kind):
+def validate_rows(rows, kind, model=MODEL):
     for row in bounded_list(rows, 25000, "entries in a group or site"):
         if kind.endswith("frequency"):
             fields = wire_fields(row, 8, "frequency", (3, 6))
@@ -223,7 +223,7 @@ def validate_rows(rows, kind):
             continue
         if not re.fullmatch(r"[0-9]{8}", code):
             raise ValueError("Invalid frequency in the location profile.")
-        frequency(display_mhz(code))
+        frequency(display_mhz(code), model)
 
 
 def validate_profile(profile):
@@ -281,7 +281,7 @@ def validate_profile(profile):
                     (assigned if sites else group_assignments).add(key if sites else str(key))
                 if sites:
                     band_arguments(kind, item)
-                validate_rows(item["rows"], row_kind)
+                validate_rows(item["rows"], row_kind, profile["model"])
                 num_rows += len(item["rows"])
             if num_rows > (500 if section == "talkgroups" else 1000):
                 raise ValueError(f"A system exceeds its capacity for {section}.")

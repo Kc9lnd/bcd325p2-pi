@@ -2,7 +2,7 @@
 
 import re
 
-from scanner import MOBILE_MODEL, Rejected, ScannerError
+from scanner import MOBILE_MODEL, MODES, Rejected, ScannerError
 from trunk import fields
 
 
@@ -64,9 +64,55 @@ MOBILE_VALUES = {**VALUES, "volume": range(30), "squelch": range(20),
                  "backlight_color": tuple(CHOICE_LABELS["backlight_color"])}
 
 
-def settings_commands(model):
-    return MOBILE_COMMANDS if model == MOBILE_MODEL else COMMANDS
+MOBILE_COMMANDS.update({
+    "SCN": (*COMMANDS["SCN"][:4], "control_channel_port", *COMMANDS["SCN"][5:]),
+    "DUD": ("upside_down",),
+    "GDO": ("gps_display", "gps_units", "gps_time_format", "gps_time_zone", "gps_position_format"),
+    "AGV": (None, None, "analog_agc_response", "analog_agc_reference", "analog_agc_gain",
+            "digital_agc_response", "digital_agc_reference"),
+})
+OPTIONAL_MOBILE_COMMANDS = {"AGV", "DUD", "GDO", "DBC"}
+CHOICE_LABELS.update({
+    "upside_down": {0: "Off", 1: "On"},
+    "control_channel_port": {"FRONT": "Front", "REAR": "Rear"},
+    "gps_display": dict(enumerate(("ETA", "Clock", "Elevation", "Speed", "Location"))),
+    "gps_units": {0: "Miles", 1: "Kilometers"},
+    "gps_time_format": {0: "12-hour", 1: "24-hour"},
+    "gps_position_format": {"DMS": "Degrees, minutes, seconds", "DEG": "Decimal degrees"},
+})
+LABELS.update({
+    "upside_down": "Upside-down display", "control_channel_port": "Control channel output port",
+    "gps_display": "GPS display", "gps_units": "GPS distance units",
+    "gps_time_format": "GPS time format", "gps_time_zone": "GPS time zone (UTC offset)",
+    "gps_position_format": "GPS position format", "analog_agc_response": "Analog AGC response time",
+    "analog_agc_reference": "Analog AGC reference gain", "analog_agc_gain": "Analog AGC gain range",
+    "digital_agc_response": "Digital AGC response time", "digital_agc_reference": "Digital AGC reference gain",
+})
+MOBILE_VALUES.update({key: tuple(CHOICE_LABELS[key]) for key in
+                      ("upside_down", "control_channel_port", "gps_display", "gps_units",
+                       "gps_time_format", "gps_position_format")})
+MOBILE_VALUES.update({
+    "gps_time_zone": tuple(f"{half / 2:.1f}" for half in range(-28, 29)),
+    "analog_agc_response": range(-4, 7), "analog_agc_reference": range(-5, 6),
+    "analog_agc_gain": range(16), "digital_agc_response": range(-8, 9),
+    "digital_agc_reference": range(-5, 6),
+})
 
+BAND_FIELDS = {}
+for band in range(1, 32):
+    step, mode = f"band_{band}_step", f"band_{band}_mode"
+    BAND_FIELDS[band] = (step, mode)
+    LABELS.update({step: f"Band {band} step", mode: f"Band {band} modulation"})
+    MOBILE_VALUES.update({step: (500, 625, 750, 833, 1000, 1250, 1500, 2000, 2500, 5000, 10000),
+                          mode: MODES[1:]})
+    CHOICE_LABELS[step] = {value: f"{value / 100:g} kHz" for value in MOBILE_VALUES[step]}
+
+
+def settings_commands(model):
+    commands = MOBILE_COMMANDS if model == MOBILE_MODEL else COMMANDS
+    yield from ((command, (), slots) for command, slots in commands.items())
+    if model == MOBILE_MODEL:
+        yield from (("DBC", (band,), slots) for band, slots in BAND_FIELDS.items())
 
 def setting_values(model):
     return MOBILE_VALUES if model == MOBILE_MODEL else VALUES
@@ -76,7 +122,7 @@ def validate_settings(values, model=None):
     # Without a connected model, validate against all choices the API can accept.
     choices_by_field = MOBILE_VALUES if model is None else setting_values(model)
     allowed = (*choices_by_field, *OPENING_LINES) if model is None else tuple(
-        key for slots in settings_commands(model).values() for key in slots if key
+        key for _, _, slots in settings_commands(model) for key in slots if key
     )
     fields(values, "Settings", (), allowed)
     if not values:
@@ -92,8 +138,8 @@ def validate_settings(values, model=None):
     return values
 
 
-def get_command(radio, command, slots):
-    result = radio.ask(command, minimum=max(index for index, key in enumerate(slots) if key) + 1)
+def get_command(radio, command, slots, args=()):
+    result = radio.ask(command, *args, minimum=max(index for index, key in enumerate(slots) if key) + 1)
     data = {}
     choices = setting_values(radio.model)
     for key, value in zip(slots, result):
@@ -117,12 +163,18 @@ def get_command(radio, command, slots):
 
 def read_settings(radio):
     values = {}
-    for command, slots in settings_commands(radio.model).items():
+    unsupported = set()
+    for command, args, slots in settings_commands(radio.model):
+        if command in unsupported:
+            continue
         try:
-            values.update(get_command(radio, command, slots))
+            values.update(get_command(radio, command, slots, args))
         except Rejected:
-            if command != "OMS":
+            if command != "OMS" and command not in OPTIONAL_MOBILE_COMMANDS:
                 raise
+            # If the first band is unsupported, skip the remaining band queries.
+            if command == "DBC" and args == (1,):
+                unsupported.add(command)
     choices = setting_values(radio.model)
     settings = [{"key": key, "label": LABELS[key], "value": value,
                  "choices": [{"value": item, "label": CHOICE_LABELS.get(key, {}).get(item, str(item))}
@@ -136,17 +188,17 @@ def read_settings(radio):
 def write_settings(radio, changes):
     validate_settings(changes, radio.model)
     applied = {}
-    for command, slots in settings_commands(radio.model).items():
+    for command, args, slots in settings_commands(radio.model):
         requested = {key: changes[key] for key in slots if key in changes}
         if not requested:
             continue
         if command == "OMS":
             # A space resets a line to its factory message. An empty slot leaves it unchanged.
             requested = {key: value.rstrip(" ") for key, value in requested.items()}
-        args = [(" " if command == "OMS" and key in requested and not requested[key]
+        parameters = [(" " if command == "OMS" and key in requested and not requested[key]
                  else requested.get(key, "")) for key in slots]
-        radio.set(command, *args)
-        confirmed = get_command(radio, command, slots)
+        radio.set(command, *args, *parameters)
+        confirmed = get_command(radio, command, slots, args)
         if any(key not in confirmed or (confirmed[key] != value and (command != "OMS" or value))
                for key, value in requested.items()):
             raise ScannerError(f"{command}: a saved setting differs from readback. Reload settings.")

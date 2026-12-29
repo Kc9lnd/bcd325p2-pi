@@ -9,11 +9,15 @@ Already installed? See [how to update the programmer](#update-an-existing-checko
 ## Scanner models
 
 - **BCD325P2** has been tested on physical hardware.
-- **BCD996P2** has initial support based on Uniden’s command reference and simulated serial tests. Start with **Check scanner** and **Export channels**, then try adding a small conventional system or a P25 Standard system. BCD996P2 tests with a physical scanner are pending.
+- **BCD996P2** full backup export has been tested on a physical radio running firmware 1.11.07. The expanded controls and settings have automated serial tests. Their write and restore paths still need hardware verification.
 
 Use the BCD996P2’s front USB port and AC power. If automatic detection cannot identify the port, run `python3 scanner.py ports`, then specify its device with `--port`. If you connect both models, select one with `--port` when starting the app.
 
-The first BCD996P2 version uses the shared receive bands when validating programmed frequencies. The additional 1240–1300 MHz band is outside the app’s current frequency validator. The 996P2 exposes its own backlight controls under **Scanner settings**.
+The BCD996P2 has its own **Priority**, **WX**, **GPS**, and **Close Call** controls, plus actions for the long presses used by Weather Scan, Close Call Only, System Hold, and Function Lock. The live display uses the reported backlight color and shows the Close Call and alert indicators.
+
+**Scanner settings** shows the mobile model’s backlight, display orientation, GPS display and formatting, AGC, control-channel output port, and receive band defaults when the firmware reports them. A new full backup also saves reported settings and the Fire Tone-Out record output option and alert color. Older backup files remain supported and restore the fields they contain.
+
+Conventional CSV import, Fire Tone-Out, and backup/restore accept the BCD996P2’s 1240–1300 MHz band. Set GPS baud rate, P25 threshold, cloning, and factory reset on the radio.
 
 ## Compatibility
 
@@ -412,3 +416,5 @@ python3 -m unittest -v
 Tests simulate the scanner's serial replies and exercise the web application's HTTP routes. See [Compatibility](#compatibility) for hardware test results.
 
 Protocol reference: [Uniden BCD325P2 Remote Protocol v1.02](https://info.uniden.com/twiki/pub/UnidenMan4/BCD325P2FirmwareUpdate/BCD325P2_Remote_Protocol_ver_1_02.pdf). Hardware setup: [BCD325P2 owner's manual](https://www.uniden.info/download/ompdf/BCD325P2om.pdf).
+
+BCD996P2 serial reference: [Uniden BCD996P2 Remote Commands](https://info.uniden.com/twiki/pub/publish/_publish/BCD996P2_Remote_Commands.pdf).

@@ -286,6 +286,8 @@ class WebTests(unittest.TestCase):
         port = SerialScript([
             *scanner_id, ("STS", display),
             *scanner_id, ("KEY,V,P", "KEY,OK"),
+            *scanner_id, ("KEY,W,L", "KEY,OK"),
+            *scanner_id, ("KEY,Q,P", "KEY,OK"),
             *scanner_id, ("KEY,F,P", "KEY,OK"),
             *scanner_id, ("VOL,29", "VOL,OK"), ("VOL", "VOL,29"),
             *scanner_id, ("PRG", "PRG,OK"), ("BKL,MIDL,BLUE", "BKL,OK"),
@@ -298,7 +300,10 @@ class WebTests(unittest.TestCase):
             self.assertEqual(result["connection"]["model"], "BCD996P2")
             self.assertTrue(result["backlight_on"])
             self.assertFalse(result["battery_low"])
+            self.assertEqual(result["backlight_color"], "blue")
             self.assertEqual(radio.run("live-key", "light"), {"sent": "light"})
+            self.assertEqual(radio.run("live-key", "weather-scan"), {"sent": "weather-scan"})
+            self.assertEqual(radio.run("live-key", "close-call"), {"sent": "close-call"})
             self.assertEqual(radio.run("live-key", "scroll-press"), {"sent": "scroll-press"})
             self.assertEqual(radio.run("live-volume", {"level": 29}), {"volume": 29, "max_volume": 29})
             settings = {"backlight_mode": "MIDL", "backlight_color": "BLUE"}

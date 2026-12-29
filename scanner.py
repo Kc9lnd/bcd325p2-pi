@@ -15,7 +15,12 @@ MODEL = "BCD325P2"
 MOBILE_MODEL = "BCD996P2"
 SUPPORTED_MODELS = (MODEL, MOBILE_MODEL)
 MODEL_LABEL = re.compile(r"(?<![A-Z0-9])BCD[ _-]*(?:325|996)[ _-]*P2(?![A-Z0-9])", re.I)
+MOBILE_ONLY_KEYS = {"priority": ("P", "P"), "weather": ("W", "P"),
+                    "weather-scan": ("W", "L"), "gps": ("G", "P"),
+                    "close-call": ("Q", "P"), "close-call-only": ("Q", "L"),
+                    "system-hold": ("H", "L"), "function-lock": ("F", "L")}
 MOBILE_KEYS = {"light": "V", "scroll-press": "F"}
+MOBILE_LCD_COLORS = {"BLUE", "RED", "MAGENTA", "GREEN", "CYAN", "YELLOW", "WHITE"}
 SERIAL_INSTALL = "Install Python serial support with: sudo apt install python3-serial"
 LIVE_KEYS = {
     "scan": "S",
@@ -46,12 +51,13 @@ class Rejected(ScannerError):
     pass
 
 
-def frequency(mhz):
-    match = re.fullmatch(r"([0-9]{1,3})(?:\.([0-9]{1,4})0*)?", mhz)
+def frequency(mhz, model=MODEL):
+    match = re.fullmatch(r"([0-9]{1,4})(?:\.([0-9]{1,4})0*)?", mhz)
     if not match:
         raise ValueError("enter MHz in 0.0001 MHz increments, for example 162.5500")
     units = int(match[1]) * 10000 + int((match[2] or "").ljust(4, "0"))
-    if not any(low <= units <= high for low, high in BANDS):
+    bands = (*BANDS, (12400000, 13000000)) if model == MOBILE_MODEL else BANDS
+    if not any(low <= units <= high for low, high in bands):
         raise ValueError("frequency is outside the scanner's published receive bands")
     return f"{units:08d}"
 
@@ -205,10 +211,10 @@ class Channel:
 
 def load_csv(path):
     with path.open(encoding="utf-8-sig", newline="") as file:
-        return parse_csv(file)
+        return parse_csv(file, MOBILE_MODEL)
 
 
-def parse_csv(file):
+def parse_csv(file, model=MODEL):
     groups = {}
     reader = csv.DictReader(file, strict=True)
     required = {"group", "name", "frequency_mhz"}
@@ -230,7 +236,7 @@ def parse_csv(file):
             for key in CHANNEL_FLAGS:
                 if key in options and options[key].lower() in ("true", "false"):
                     options[key] = options[key].lower() == "true"
-            channel = Channel(name(row["name"]), frequency(row["frequency_mhz"].strip()),
+            channel = Channel(name(row["name"]), frequency(row["frequency_mhz"].strip(), model),
                               modulation, audio, validate_channel_options(options, audio))
             groups.setdefault(group, []).append(channel)
         except ValueError as error:
@@ -319,9 +325,20 @@ class Scanner:
             "backlight_on": dimmer in ("1", "2", "3") and (self.model != MOBILE_MODEL or color != "OFF"),
             "receiving": fields[rows_end:rows_end + 2] == ["1", "0"],
             "battery_low": self.model != MOBILE_MODEL and fields[rows_end + 2] == "1",
+            **({
+                "backlight_color": color.lower() if color in MOBILE_LCD_COLORS else None,
+                "close_call": fields[rows_end + 4] == "1",
+                "alert": fields[rows_end + 5] == "1",
+                "weather_alert": fields[rows_end + 3] if fields[rows_end + 3] not in ("", "0") else None,
+            } if self.model == MOBILE_MODEL else {}),
         }
 
     def press_live_key(self, action):
+        if action in MOBILE_ONLY_KEYS:
+            if self.model != MOBILE_MODEL:
+                raise ScannerError("That control requires a BCD996P2.")
+            self.set("KEY", *MOBILE_ONLY_KEYS[action])
+            return
         code = MOBILE_KEYS.get(action, LIVE_KEYS[action]) if self.model == MOBILE_MODEL else LIVE_KEYS[action]
         self.set("KEY", code, "P")
 
@@ -448,6 +465,9 @@ class Scanner:
         return fields[0]
 
     def import_system(self, system_name, groups, *, quick_key=None):
+        for channels in groups.values():
+            for channel in channels:
+                frequency(display_mhz(channel.frequency), self.model)
         if any(fields[1].strip().casefold() == system_name.casefold()
                for _, fields in self.systems()):
             raise ScannerError(f"A system named {system_name!r} already exists")

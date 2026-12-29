@@ -53,3 +53,37 @@ class FullBackupTests(unittest.TestCase):
             with self.assertRaisesRegex(ScannerError, "differ from the backup"):
                 full_backup.restore_device(self.radio, self.backup)
             write.assert_called_once_with(self.radio, {"volume": 4})
+
+    def test_mobile_legacy_backup_retains_current_record_output(self):
+        radio = Mock(model="BCD996P2")
+        radio.systems.return_value = []
+        radio.read_site_quick_key_pages.return_value = ["0000000000"] * 10
+        profile = profiles.capture(radio, "1.11.07")
+        payload = {**self.backup, "profile": profile, "model": radio.model}
+        payload.pop("checksum")
+        legacy = {**payload, "checksum": profiles.content_signature(payload)}
+        full_backup.validate_backup(legacy)
+        current_alerts = deepcopy(self.alerts)
+        for slot in current_alerts["tone_out"]:
+            slot["record"] = "1"
+        full_backup.validate_backup(full_backup.package(profile, self.settings, current_alerts))
+        with patch.object(full_backup, "read_device", return_value=(self.settings, current_alerts)), \
+                patch.object(full_backup, "write_alert_settings") as write:
+            full_backup.restore_device(radio, legacy)
+            write.assert_not_called()
+
+    def test_mobile_indexed_settings_are_written_and_verified(self):
+        from radio_settings import write_settings
+        from scanner import Scanner
+        from test_scanner import SerialScript
+
+        wire = SerialScript([
+            ("GDO,,1,,-6.0,DEG", "GDO,OK"), ("GDO", "GDO,1,1,0,-6.0,DEG"),
+            ("DBC,31,2500,AM", "DBC,OK"), ("DBC,31", "DBC,2500,AM"),
+        ])
+        radio = Scanner(wire)
+        radio.model = "BCD996P2"
+        changes = {"gps_units": 1, "gps_time_zone": "-6.0", "gps_position_format": "DEG",
+                   "band_31_step": 2500, "band_31_mode": "AM"}
+        self.assertEqual(write_settings(radio, changes), changes)
+        self.assertFalse(wire.exchanges)

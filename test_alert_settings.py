@@ -74,3 +74,19 @@ class AlertSettingsTests(unittest.TestCase):
         saved = write_alert_settings(radio, alert_target("tone-out", 10),
                                      {"frequency": "00000000"}, restoring=True)
         self.assertEqual(saved, {"frequency": ""})
+
+    def test_mobile_tone_out_record_and_color_use_mobile_slots(self):
+        initial = "TON,0,Dispatch,01549350,NFM,0,2,1,0,00000,,00000,,,0,OFF,0,0,,"
+        updated = initial.replace(",,,0,OFF", ",,,1,CYAN")
+        radio = self.scripted_radio([
+            ("TON,0", initial),
+            ("TON,0", initial),
+            ("TON,0,,,,,,,,,,,,,1,CYAN,,,,", "TON,OK"),
+            ("TON,0", updated),
+        ])
+        radio.model = "BCD996P2"
+        target = alert_target("tone-out", 10)
+        settings = {row["key"]: row for row in read_alert_settings(radio, target)}
+        self.assertIn({"value": "CYAN", "label": "Cyan"}, settings["alert_light"]["choices"])
+        self.assertEqual(write_alert_settings(radio, target, {"record": "1", "alert_light": "CYAN"}),
+                         {"record": "1", "alert_light": "CYAN"})
