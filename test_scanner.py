@@ -125,6 +125,23 @@ class ScannerTests(unittest.TestCase):
                 self.assertEqual(frame["signal"], 2)
                 self.assertTrue(frame["backlight_on"])
 
+    def test_mobile_display_renders_nfm_when_the_scanner_sends_it(self):
+        def status(detail):
+            rows = ["", "Site 2-1", "Talkgroup", detail, "S0:1", "GRP"]
+            cells = ",".join(f"{row:<16}," for row in rows)
+            return f"STS,011000,{cells},1,0,0,0,0,0,3,BLUE,2".encode("latin-1")
+
+        radio = self.radio([("STS", status("  \x9d\x9e P25")), ("STS", status("UID: 123456"))])
+        radio.model = "BCD996P2"
+        status_row = radio.live_display()["rows"][3]
+        self.assertEqual(status_row["glyphs"], [
+            {"start": 2, "cells": 2, "text": "NFM", "label": "Narrowband FM", "reverse": False},
+        ])
+        self.assertEqual(status_row["text"][5:8], "P25")
+        uid_row = radio.live_display()["rows"][3]
+        self.assertEqual(uid_row["text"].strip(), "UID: 123456")
+        self.assertNotIn("glyphs", uid_row)
+
     def test_mobile_display_reads_close_call_icon_independently_of_led(self):
         def status(top_tiles, bottom_tiles, led):
             rows = [f"  {top_tiles} Scan", f"  {bottom_tiles} GPS", "Channel", "S0:1"]

@@ -30,6 +30,7 @@ LCD_GLYPHS = {
     "\x8c": ("P", "Priority channel", True),
     "\x8d\x8e\x8f\x90": ("HOLD", "Hold", False),
     "\x95\x96\x97": ("L/O", "Lockout", False),
+    "\x9d\x9e": ("NFM", "Narrowband FM", False),
     "\xa1\xa2": ("PRI", "Priority scan", False),
     "\xa3\xa4\xa5": ("ATT", "Attenuation", False),
     "\xbb\xbc": ("MUTE", "Mute", False),
