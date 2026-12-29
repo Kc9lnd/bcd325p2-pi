@@ -4,7 +4,6 @@ import argparse
 import base64
 import csv
 import errno
-from concurrent.futures import Future
 from datetime import datetime, timezone
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,7 +16,6 @@ import secrets
 import shutil
 import subprocess
 import threading
-from time import monotonic
 
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
 from memory import apply_operation, prepare_operation, read_band_plan, read_memory, read_memory_usage, read_quick_key_usage, selector, validate_operation
@@ -29,7 +27,7 @@ from profiles import CONFIRM, apply_quick_key_states, capture, replacement, vali
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
 from trunk import TRUNK_TYPES, program_trunk, validate_p25, validate_trunk
 from rr_import import apply_import, parse_channels, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
-from scanner import (CTCSS_TONES, DCS_CODES, BAUD_RATES, LIVE_KEYS, MOBILE_MODEL, MOBILE_ONLY_KEYS, MODEL, ControlChannelTimeout, ScannerError, connect, display_mhz,
+from scanner import (CTCSS_TONES, DCS_CODES, BAUD_RATES, LIVE_KEYS, MOBILE_MODEL, MOBILE_ONLY_KEYS, MODEL, ScannerError, connect, display_mhz,
                      find_scanner_port, name, parse_csv)
 
 TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
@@ -37,7 +35,6 @@ LOOPBACK = ipaddress.IPv4Network("127.0.0.0/8")
 MAX_REQUEST = 256 * 1024
 PROFILE_REQUEST = 32 * 1024 * 1024
 PROJECT_ROOT = Path(__file__).resolve().parent
-LIVE_SERIAL_TIMEOUT = 0.5
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
@@ -60,11 +57,7 @@ API_PATHS = PROFILE_UPLOADS | SECTION_BACKUP_PATHS | {"/api/full-backup-export",
 
 
 class Busy(ScannerError):
-    reason = "request_in_progress"
-
-
-class UsbPortBusy(Busy):
-    reason = "usb_port_in_use"
+    pass
 
 
 class Radio:
@@ -72,74 +65,22 @@ class Radio:
         self.device = device
         self.baud = baud
         self.lock = threading.Lock()
-        self.live_read_lock = threading.Lock()
-        self.live_read = None
-        self.live_identity = None
-        self.live_identity_expires = 0
 
     def run(self, action, system=None, groups=None):
-        if action != "live-display":
-            return self.run_serial(action, system, groups)
-
-        with self.live_read_lock:
-            pending = self.live_read
-            if pending is None:
-                self.live_read = Future()
-        if pending is not None:
-            try:
-                return pending.result(timeout=6).copy()
-            except TimeoutError:
-                if pending.done():
-                    raise
-                raise Busy("A live scanner read is still in progress.") from None
-
-        try:
-            result = self.run_serial(action)
-            self.live_read.set_result(result.copy())
-            return result
-        except BaseException as error:
-            self.live_read.set_exception(error)
-            raise
-        finally:
-            with self.live_read_lock:
-                self.live_read = None
-
-    def run_serial(self, action, system=None, groups=None):
         if not self.lock.acquire(blocking=False):
             raise Busy("The scanner is busy. Wait for the current operation to finish.")
         try:
             device = self.device or find_scanner_port()
-            serial_options = {"timeout": LIVE_SERIAL_TIMEOUT} if action == "live-display" else {}
-            connection = connect(device, self.baud, **serial_options)
-            with connection as scanner:
-                if action == "live-display":
-                    scanner.control_channel_messages.clear()
-                    result = {}
-                    try:
-                        if (self.live_identity and self.live_identity["port"] == device
-                                and monotonic() < self.live_identity_expires):
-                            scanner.model = self.live_identity["model"]
-                        else:
-                            firmware = scanner.identify()
-                            self.live_identity = {"model": scanner.model, "firmware": firmware,
-                                                  "port": device, "baud": self.baud}
-                            self.live_identity_expires = monotonic() + 30
-                        result["connection"] = self.live_identity
-                        result.update(scanner.live_display())
-                    except (ScannerError, OSError) as error:
-                        if isinstance(error, ControlChannelTimeout):
-                            result["control_channel_timeout"] = True
-                        else:
-                            self.live_identity = None
-                        if not result and not scanner.control_channel_messages:
-                            raise
-                        result["display_error"] = str(error)
-                    result["control_channel_messages"] = list(scanner.control_channel_messages)
-                    return result
+            with connect(device, self.baud) as scanner:
                 firmware = scanner.identify()
-                if action == "identify":
-                    self.live_identity = None
-                    return {"model": scanner.model, "firmware": firmware, "port": device, "baud": self.baud}
+                if action in ("identify", "live-display"):
+                    info = {"model": scanner.model, "firmware": firmware, "port": device, "baud": self.baud}
+                    if action == "identify":
+                        return info
+                    try:
+                        return {**scanner.live_display(), "connection": info}
+                    except (ScannerError, OSError) as error:
+                        return {"connection": info, "display_error": str(error)}
                 if action == "live-key":
                     scanner.press_live_key(system)
                     return {"sent": system}
@@ -178,8 +119,8 @@ class Radio:
                 return {**result, "_scan_resumed": scanner.scan_resumed}
         except OSError as error:
             if error.errno in (errno.EAGAIN, errno.EBUSY):
-                raise UsbPortBusy("The USB port is in use. Close any other scanner app or pause the "
-                                  "MBNet collector if it is using this scanner.") from error
+                raise Busy("The USB port is busy. Close the other scanner app or pause the "
+                           "MBNet collector, then try again.") from error
             raise
         finally:
             self.lock.release()
@@ -303,11 +244,8 @@ class Handler(BaseHTTPRequestHandler):
                          "connect-src 'self' https://api.github.com; frame-ancestors 'none'; base-uri 'none'")
         for key, value in headers.items():
             self.send_header(key, value)
-        try:
-            self.end_headers()
-            self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
-            self.close_connection = True
+        self.end_headers()
+        self.wfile.write(body)
 
     def respond_json(self, status, data, **headers):
         body = json.dumps(data, ensure_ascii=True).encode("ascii")
@@ -384,11 +322,9 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, csv.Error, RecursionError) as error:
             self.respond_json(400, {"error": str(error)})
         except Busy as error:
-            self.respond_json(409, {"error": str(error), "busy_reason": error.reason})
+            self.respond_json(409, {"error": str(error)})
         except (ScannerError, OSError) as error:
             message = str(error)
-            if self.path == "/api/live-display":
-                self.log_error("Live display failed: %r", message)
             if self.path in {"/api/program", "/api/p25-program", "/api/trunk-program"}:
                 message += " Check the scanner for a partial system before retrying."
             if self.path == "/api/rr-program":

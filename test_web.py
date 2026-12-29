@@ -1,18 +1,17 @@
 import base64
-from concurrent.futures import Future, ThreadPoolExecutor
 from http.client import HTTPConnection
 import json
 import errno
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event, Thread
+from threading import Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 from test_scanner import SerialScript
 from scanner import Scanner, ScannerError, find_scanner_port
-from web import Busy, Handler, MAX_REQUEST, Radio, Server, UsbPortBusy, open_browser
+from web import Busy, MAX_REQUEST, Radio, Server, open_browser
 
 
 class BrowserLaunchTests(unittest.TestCase):
@@ -399,32 +398,6 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.call("/api/site-quick-key", {"key": 10, "enabled": True})[0], 200)
         self.radio.run.assert_called_once_with("site-quick-key", 10, True)
 
-    def test_live_display_returns_control_channel_messages_with_or_without_lcd_data(self):
-        message = b"MOT,15C,0,D110,Channel grant\r"
-        display = b"STS,0000,SCAN,,System,,Group,,Channel,,1,0,0,0,0,0,4,BLUE,2\r"
-        port = SerialScript([
-            ("MDL", [message, b"MDL,BCD996P2\r"]), ("VER", "VER,Version 1.00.00"),
-            ("STS", [message, display]), ("STS", [message]), ("STS", display), ("MDL", [message]),
-        ])
-        radio = Radio("/dev/ttyACM0", 115200)
-        with patch("web.connect") as connect:
-            connect.return_value.__enter__.return_value = Scanner(port)
-            result = radio.run("live-display")
-            self.assertEqual(result["signal"], 4)
-            self.assertEqual(result["control_channel_messages"], [message[:-1].decode()] * 2)
-            result = radio.run("live-display")
-            self.assertIn("without a scanner reply", result["display_error"])
-            self.assertTrue(result["control_channel_timeout"])
-            self.assertEqual(result["control_channel_messages"], [message[:-1].decode()])
-            self.assertEqual(result["connection"]["model"], "BCD996P2")
-            self.assertEqual(radio.run("live-display")["signal"], 4)
-            radio.live_identity_expires = 0
-            result = radio.run("live-display")
-            self.assertTrue(result["control_channel_timeout"])
-            self.assertEqual(result["control_channel_messages"], [message[:-1].decode()])
-            self.assertNotIn("connection", result)
-        self.assertFalse(port.exchanges)
-
     def test_display_error_still_reports_identified_usb_device(self):
         port = SerialScript([
             ("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07"),
@@ -479,12 +452,12 @@ class WebTests(unittest.TestCase):
                 info = radio.run("live-display")["connection"]
                 self.assertEqual(info, {"port": "/dev/ttyACM2", "model": "BCD325P2",
                                         "firmware": "Version 1.11.07", "baud": 115200})
-                connect.assert_called_with("/dev/ttyACM2", 115200, timeout=0.5)
+                connect.assert_called_with("/dev/ttyACM2", 115200)
                 radio = Radio("/dev/ttyACM7", 115200)
                 self.assertEqual(radio.run("identify")["port"], "/dev/ttyACM7")
                 self.assertEqual(detect.call_count, 2)
                 connect.side_effect = OSError(errno.EAGAIN, "USB lock")
-                with self.assertRaisesRegex(UsbPortBusy, "USB port is in use"):
+                with self.assertRaisesRegex(Busy, "USB port is busy"):
                     radio.run("identify")
 
     def test_scan_resume_warning_does_not_change_the_programming_response(self):
@@ -503,67 +476,15 @@ class WebTests(unittest.TestCase):
         self.assertEqual(json.loads(body), {"systems": []})
         self.radio.run.side_effect = Busy("Scanner is busy")
         self.assertEqual(self.call("/api/identify", {})[0], 409)
-        for error, reason in ((Busy("Waiting"), "request_in_progress"),
-                              (UsbPortBusy("USB port is in use"), "usb_port_in_use")):
-            self.radio.run.side_effect = error
-            status, _, body = self.call("/api/live-display", {})
-            self.assertEqual(status, 409)
-            self.assertEqual(json.loads(body)["busy_reason"], reason)
 
     def test_oversized_request_stops_before_radio_access(self):
         self.assertEqual(self.call("/api/program", {"csv": "x" * MAX_REQUEST})[0], 413)
         self.radio.run.assert_not_called()
 
-    def test_overlapping_live_requests_share_one_serial_read(self):
-        entered = Event()
-        waiting = Event()
-        finish = Event()
-
-        class ObservedFuture(Future):
-            def result(self, timeout=None):
-                waiting.set()
-                return super().result(timeout)
-
-        def read(action):
-            entered.set()
-            self.assertTrue(finish.wait(2))
-            return {"rows": [], "control_channel_messages": ["P25,example"]}
-
-        radio = Radio("/dev/ttyACM0", 115200)
-        with patch("web.Future", ObservedFuture), patch.object(radio, "run_serial", side_effect=read) as serial_read:
-            with ThreadPoolExecutor(max_workers=2) as workers:
-                first = workers.submit(radio.run, "live-display")
-                try:
-                    self.assertTrue(entered.wait(2))
-                    second = workers.submit(radio.run, "live-display")
-                    self.assertTrue(waiting.wait(2))
-                finally:
-                    finish.set()
-                first_result, second_result = first.result(2), second.result(2)
-                self.assertEqual(first_result, second_result)
-                self.assertIsNot(first_result, second_result)
-                serial_read.assert_called_once_with("live-display")
-
     def test_radio_lock_prevents_overlapping_operations(self):
         radio = Radio("/dev/ttyACM0", 115200)
-        with radio.lock:
-            for action in ("identify", "live-display"):
-                with self.assertRaises(Busy):
-                    radio.run(action)
-
-    def test_response_handles_client_disconnect_during_headers_or_body(self):
-        for stage, error in (("end_headers", BrokenPipeError), ("write", ConnectionResetError)):
-            with self.subTest(stage=stage):
-                handler = Handler.__new__(Handler)
-                handler.send_response = Mock()
-                handler.send_header = Mock()
-                handler.end_headers = Mock()
-                handler.wfile = Mock()
-                handler.close_connection = False
-                target = handler.end_headers if stage == "end_headers" else handler.wfile.write
-                target.side_effect = error
-                handler.respond_json(503, {"error": "No scanner reply"})
-                self.assertTrue(handler.close_connection)
+        with radio.lock, self.assertRaises(Busy):
+            radio.run("identify")
 
 
 if __name__ == "__main__":

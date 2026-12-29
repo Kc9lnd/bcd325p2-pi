@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Program a Uniden BCD325P2 or BCD996P2 over USB."""
 import argparse
-from collections import deque
 from contextlib import contextmanager
 import csv
 from dataclasses import dataclass, field
@@ -11,7 +10,6 @@ import os
 from pathlib import Path
 import re
 import sys
-from time import monotonic
 
 MODEL = "BCD325P2"
 MOBILE_MODEL = "BCD996P2"
@@ -23,12 +21,6 @@ MOBILE_ONLY_KEYS = {"priority": ("P", "P"), "weather": ("W", "P"),
                     "system-hold": ("H", "L"), "function-lock": ("F", "L")}
 MOBILE_KEYS = {"light": "V", "scroll-press": "F"}
 MOBILE_LCD_COLORS = {"BLUE", "RED", "MAGENTA", "GREEN", "CYAN", "YELLOW", "WHITE"}
-CONTROL_CHANNEL_PREFIXES = (b"MOT,", b"EDW,", b"EDN,", b"LTR,", b"P25,")
-EMBEDDED_LIVE_REPLIES = {
-    "MDL": re.compile(rb"MDL,BCD(?:325|996)P2\r\Z"),
-    "VER": re.compile(rb"VER,Version [0-9]+(?:\.[0-9]+)+\r\Z"),
-    "STS": re.compile(rb"STS,[01]{4,8},(?:[^\r]*,){14,}[^\r]*\r\Z"),
-}
 # Small-font LCD symbols shared by the BCD325P2 and BCD996P2.
 LCD_GLYPHS = {
     "\x80": ("█", "Activity", False),
@@ -81,10 +73,6 @@ BANDS = ((250000, 5120000), (7580000, 8240000),
 
 
 class ScannerError(Exception):
-    pass
-
-
-class ControlChannelTimeout(ScannerError):
     pass
 
 
@@ -295,47 +283,13 @@ class Scanner:
         self.model = MODEL
         self.synchronized = True
         self.scan_resumed = None
-        self.control_channel_messages = deque(maxlen=100)
 
     def ask(self, command, *args, minimum=1):
         request = ",".join([command, *map(str, args)]).encode("ascii") + b"\r"
         self.synchronized = False
         if self.port.write(request) != len(request):
             raise ScannerError(f"{command}: incomplete serial write")
-        deadline = monotonic() + 1.0
         reply = self.port.read_until(b"\r", size=4096)
-        embedded_reply = EMBEDDED_LIVE_REPLIES.get(command)
-        if embedded_reply:
-            expected_prefix = command.encode("ascii") + b","
-            saw_control_channel = False
-            for _ in range(128):
-                reply = reply.lstrip(b"\n")
-                if not reply.endswith(b"\r"):
-                    break
-                stream_line = reply.startswith(CONTROL_CHANNEL_PREFIXES)
-                if not reply.startswith(expected_prefix):
-                    # A reply can interrupt the stream before it finishes even the prefix.
-                    match = embedded_reply.search(reply)
-                    if match and match.start() and (stream_line or any(
-                        prefix.startswith(reply[:match.start()]) for prefix in CONTROL_CHANNEL_PREFIXES
-                    )):
-                        reply = match[0]
-                        break
-                if stream_line:
-                    saw_control_channel = True
-                    self.control_channel_messages.append(reply[:-1].decode("ascii", errors="replace"))
-                elif reply.strip(b"\r\t "):
-                    break
-                if monotonic() >= deadline:
-                    break
-                reply = self.port.read_until(b"\r", size=4096)
-            reply = reply.lstrip(b"\n")
-            blank = not reply.strip(b"\r\t ")
-            if saw_control_channel and (blank or not reply.endswith(b"\r") or reply.startswith(CONTROL_CHANNEL_PREFIXES)):
-                raise ControlChannelTimeout(f"{command}: control-channel data arrived without a scanner reply. "
-                                            "On the BCD996P2, use the rear port for C-CH Output, or turn it off.")
-            if blank:
-                reply = b""
         if not reply.endswith(b"\r"):
             raise ScannerError(f"{command}: no complete reply. Check USB, baud rate and scanner mode.")
         if command == "KEY" and reply == b"OK\r":
@@ -639,12 +593,12 @@ def find_scanner_port():
 
 
 @contextmanager
-def connect(device, baud, *, timeout=3):
+def connect(device, baud):
     try:
         import serial
     except ImportError as error:
         raise ScannerError(SERIAL_INSTALL) from error
-    with serial.Serial(device, baud, timeout=timeout, write_timeout=timeout, exclusive=True) as port:
+    with serial.Serial(device, baud, timeout=3, write_timeout=3, exclusive=True) as port:
         port.reset_input_buffer()
         yield Scanner(port)
 

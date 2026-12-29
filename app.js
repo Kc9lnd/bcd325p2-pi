@@ -85,10 +85,7 @@ async function request(action, data = {}) {
   }
   if (!response.ok) {
     const result = await response.json();
-    const error = new Error(result.error);
-    error.status = response.status;
-    error.busyReason = result.busy_reason;
-    throw error;
+    throw new Error(result.error);
   }
   const scanResumed = response.headers.get("X-Scanner-Scan-Resumed");
   if (scanResumed !== null || action === "live-key" && data.key === "scan") {
@@ -123,11 +120,8 @@ const liveSignal = element("live-signal");
 const liveScreen = element("live-screen");
 const liveInterval = 200;
 const liveRetryDelay = 4000;
-const liveBusyRetryDelay = 350;
 let liveTimer;
 let lastDisplay = "";
-let lastDisplayAt = -Infinity;
-let controlChannelMessages = [];
 
 function showConnection(scanner) {
   const mobile = scanner.model === "BCD996P2";
@@ -256,46 +250,26 @@ function refreshDisplay() {
   if (document.hidden || !liveEnabled.checked || liveRead || operationActive) return;
   liveRead = (async () => {
     const started = performance.now();
-    let retryDelay = null;
+    let retry = false;
     try {
       const display = await (await request("live-display")).json();
       if (liveEnabled.checked && !document.hidden) {
-        if (display.connection) showConnection(display.connection);
-        if (display.control_channel_messages?.length) {
-          controlChannelMessages = controlChannelMessages.concat(display.control_channel_messages).slice(-100);
-          const output = element("live-cch-lines");
-          const follow = output.scrollHeight - output.clientHeight - output.scrollTop <= 2;
-          output.textContent = controlChannelMessages.join("\n");
-          if (follow) output.scrollTop = output.scrollHeight;
-        }
+        showConnection(display.connection);
         if (display.display_error) {
-          const interrupted = display.control_channel_timeout === true;
-          retryDelay = interrupted ? 250 : liveRetryDelay;
-          if (!interrupted || performance.now() - lastDisplayAt >= 2500) {
-            showDisplayError(display.display_error);
-          }
+          retry = true;
+          showDisplayError(display.display_error);
         } else {
           renderDisplay(display);
-          lastDisplayAt = performance.now();
           if (liveStatus.textContent) showStatus(liveStatus, "");
         }
       }
     } catch (error) {
-      const busy = error.status === 409;
-      const portInUse = error.busyReason === "usb_port_in_use";
-      retryDelay = busy && !portInUse ? liveBusyRetryDelay : liveRetryDelay;
-      if (liveEnabled.checked && !document.hidden) {
-        if (!busy || portInUse) {
-          showDisplayError(error.message);
-        } else if (performance.now() - lastDisplayAt >= 2500) {
-          const waiting = "Waiting for another programmer request to finish…";
-          if (liveStatus.textContent !== waiting) showStatus(liveStatus, waiting);
-        }
-      }
+      retry = true;
+      if (liveEnabled.checked && !document.hidden) showDisplayError(error.message);
     } finally {
       liveRead = null;
       if (liveEnabled.checked && !document.hidden && !operationActive) {
-        const delay = retryDelay ?? Math.max(50, liveInterval - (performance.now() - started));
+        const delay = retry ? liveRetryDelay : Math.max(50, liveInterval - (performance.now() - started));
         liveTimer = setTimeout(refreshDisplay, delay);
       }
     }
