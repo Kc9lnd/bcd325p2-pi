@@ -358,6 +358,14 @@ class Scanner:
                     glyphs.append(glyph)
                 if glyphs:
                     row["glyphs"] = glyphs
+                    for glyph, next_glyph in zip(glyphs, glyphs[1:] + [{"start": len(raw)}]):
+                        if glyph.get("text") != "NFM":
+                            continue
+                        start = glyph["start"] + glyph["cells"]
+                        end = next_glyph["start"]
+                        # Hide a pair of undecoded cells immediately following NFM.
+                        detail = re.sub(r"^( *)(··)(?!·)", r"\1  ", row["text"][start:end])
+                        row["text"] = row["text"][:start] + detail + row["text"][end:]
             rows.append(row)
         signal_index = rows_end + 6
         # The handheld protocol lists five fields before the signal level,

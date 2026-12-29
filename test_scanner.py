@@ -131,13 +131,20 @@ class ScannerTests(unittest.TestCase):
             cells = ",".join(f"{row:<16}," for row in rows)
             return f"STS,011000,{cells},1,0,0,0,0,0,3,BLUE,2".encode("latin-1")
 
-        radio = self.radio([("STS", status("  \x9d\x9e P25")), ("STS", status("UID: 123456"))])
+        radio = self.radio([
+            ("STS", status("  \x9d\x9e\xcb\xd7 P25")),
+            ("STS", status("  \x9d\x9e\xa3\xa4\xa5")),
+            ("STS", status("UID: 123456")),
+        ])
         radio.model = "BCD996P2"
         status_row = radio.live_display()["rows"][3]
         self.assertEqual(status_row["glyphs"], [
             {"start": 2, "cells": 2, "text": "NFM", "label": "Narrowband FM", "reverse": False},
         ])
-        self.assertEqual(status_row["text"][5:8], "P25")
+        self.assertEqual(status_row["text"][4:10], "   P25")
+        attenuation_row = radio.live_display()["rows"][3]
+        self.assertEqual([(glyph["start"], glyph["text"]) for glyph in attenuation_row["glyphs"]],
+                         [(2, "NFM"), (4, "ATT")])
         uid_row = radio.live_display()["rows"][3]
         self.assertEqual(uid_row["text"].strip(), "UID: 123456")
         self.assertNotIn("glyphs", uid_row)
