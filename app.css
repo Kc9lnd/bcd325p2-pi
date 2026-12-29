@@ -323,12 +323,22 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 }
 #settings-fields > details { grid-column: 1 / -1; }
 
+#mem-create-rr-categories { min-inline-size: 0; }
 #mem-create-rr-category-list label {
   display: flex;
-  align-items: baseline;
-  gap: .55rem;
-  margin-block: .5rem;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
-#mem-create-rr-category-list input {
+#mem-create-rr-category-list input[type="checkbox"] {
   flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
 }
