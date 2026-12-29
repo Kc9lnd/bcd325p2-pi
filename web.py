@@ -36,6 +36,7 @@ LOOPBACK = ipaddress.IPv4Network("127.0.0.0/8")
 MAX_REQUEST = 256 * 1024
 PROFILE_REQUEST = 32 * 1024 * 1024
 PROJECT_ROOT = Path(__file__).resolve().parent
+LIVE_SERIAL_TIMEOUT = 0.5
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
@@ -78,7 +79,9 @@ class Radio:
             raise Busy("The scanner is busy. Wait for the current operation to finish.")
         try:
             device = self.device or find_scanner_port()
-            with connect(device, self.baud) as scanner:
+            serial_options = {"timeout": LIVE_SERIAL_TIMEOUT} if action == "live-display" else {}
+            connection = connect(device, self.baud, **serial_options)
+            with connection as scanner:
                 if action == "live-display":
                     scanner.control_channel_messages.clear()
                     result = {}
@@ -270,8 +273,11 @@ class Handler(BaseHTTPRequestHandler):
                          "connect-src 'self' https://api.github.com; frame-ancestors 'none'; base-uri 'none'")
         for key, value in headers.items():
             self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
 
     def respond_json(self, status, data, **headers):
         body = json.dumps(data, ensure_ascii=True).encode("ascii")

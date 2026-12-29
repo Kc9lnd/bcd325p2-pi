@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 from test_scanner import SerialScript
 from scanner import Scanner, ScannerError, find_scanner_port
-from web import Busy, MAX_REQUEST, Radio, Server, UsbPortBusy, open_browser
+from web import Busy, Handler, MAX_REQUEST, Radio, Server, UsbPortBusy, open_browser
 
 
 class BrowserLaunchTests(unittest.TestCase):
@@ -478,7 +478,7 @@ class WebTests(unittest.TestCase):
                 info = radio.run("live-display")["connection"]
                 self.assertEqual(info, {"port": "/dev/ttyACM2", "model": "BCD325P2",
                                         "firmware": "Version 1.11.07", "baud": 115200})
-                connect.assert_called_with("/dev/ttyACM2", 115200)
+                connect.assert_called_with("/dev/ttyACM2", 115200, timeout=0.5)
                 radio = Radio("/dev/ttyACM7", 115200)
                 self.assertEqual(radio.run("identify")["port"], "/dev/ttyACM7")
                 self.assertEqual(detect.call_count, 2)
@@ -517,6 +517,20 @@ class WebTests(unittest.TestCase):
         radio = Radio("/dev/ttyACM0", 115200)
         with radio.lock, self.assertRaises(Busy):
             radio.run("identify")
+
+    def test_response_handles_client_disconnect_during_headers_or_body(self):
+        for stage, error in (("end_headers", BrokenPipeError), ("write", ConnectionResetError)):
+            with self.subTest(stage=stage):
+                handler = Handler.__new__(Handler)
+                handler.send_response = Mock()
+                handler.send_header = Mock()
+                handler.end_headers = Mock()
+                handler.wfile = Mock()
+                handler.close_connection = False
+                target = handler.end_headers if stage == "end_headers" else handler.wfile.write
+                target.side_effect = error
+                handler.respond_json(503, {"error": "No scanner reply"})
+                self.assertTrue(handler.close_connection)
 
 
 if __name__ == "__main__":

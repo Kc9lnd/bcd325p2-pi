@@ -302,10 +302,10 @@ class Scanner:
         self.synchronized = False
         if self.port.write(request) != len(request):
             raise ScannerError(f"{command}: incomplete serial write")
+        deadline = monotonic() + 1.0
         reply = self.port.read_until(b"\r", size=4096)
         embedded_reply = EMBEDDED_LIVE_REPLIES.get(command)
         if embedded_reply:
-            deadline = monotonic() + 1.0
             expected_prefix = command.encode("ascii") + b","
             saw_control_channel = False
             for _ in range(128):
@@ -639,12 +639,12 @@ def find_scanner_port():
 
 
 @contextmanager
-def connect(device, baud):
+def connect(device, baud, *, timeout=3):
     try:
         import serial
     except ImportError as error:
         raise ScannerError(SERIAL_INSTALL) from error
-    with serial.Serial(device, baud, timeout=3, write_timeout=3, exclusive=True) as port:
+    with serial.Serial(device, baud, timeout=timeout, write_timeout=timeout, exclusive=True) as port:
         port.reset_input_buffer()
         yield Scanner(port)
 
