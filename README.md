@@ -9,7 +9,7 @@ Already installed? See [how to update the programmer](#update-an-existing-checko
 ## Scanner models
 
 - **BCD325P2** has been tested on physical hardware.
-- **BCD996P2** full backup export has been tested on a physical radio running firmware 1.11.07. The expanded controls and settings have automated serial tests. Their write and restore paths still need hardware verification.
+- **BCD996P2** has been tested on physical hardware running firmware **1.11.07**. The on-screen scanner controls, RadioReference CSV import, talkgroup carryover into a second system, and full backup and restore all passed.
 
 Use the BCD996P2’s front USB port and AC power. If automatic detection cannot identify the port, run `python3 scanner.py ports`, then specify its device with `--port`. If you connect both models, select one with `--port` when starting the app.
 
@@ -18,6 +18,12 @@ The BCD996P2 has its own **Priority**, **WX**, **GPS**, and **Close Call** contr
 **Scanner settings** shows the mobile model’s backlight, display orientation, GPS display and formatting, AGC, control-channel output port, and receive band defaults when the firmware reports them. A new full backup also saves reported settings and the Fire Tone-Out record output option and alert color. Older backup files remain supported and restore the fields they contain.
 
 Conventional CSV import, Fire Tone-Out, and backup/restore accept the BCD996P2’s 1240–1300 MHz band. Set GPS baud rate, P25 threshold, cloning, and factory reset on the radio.
+
+### BCD996P2 hardware test
+
+With Programmer v0.19.4, the RadioReference CSV import loaded the talkgroups that fit and saved the remaining talkgroups in a second system. The on-screen scanner controls also worked during the test.
+
+A full backup was restored to the scanner and exported again. The before-and-after backups matched field for field across **19 systems**, **74 sites**, **557 site frequencies**, **588 conventional channels**, and **2,739 talkgroups**. Quick-key states, all 93 scanner settings and startup fields, all 10 Fire Tone-Out slots, weather settings, and all five SAME groups also matched. The export timestamp and its two checksums were the only differences.
 
 ## Compatibility
 
