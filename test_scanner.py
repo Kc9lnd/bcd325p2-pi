@@ -84,23 +84,29 @@ class ScannerTests(unittest.TestCase):
                 self.assertEqual(display["signal"], 2)
                 self.assertIs(display["backlight_on"], lit)
 
-    def test_live_display_skips_control_channel_messages(self):
+    def test_live_display_skips_blank_lines_and_control_channel_messages(self):
         stream = b"MOT,15C,0,D110,Control channel data\r"
         radio = self.radio([
-            ("MDL", [stream, b"\nMDL,BCD996P2\r"]),
-            ("VER", [stream, b"VER,Version 1.10.00\r"]),
-            ("STS", [stream, b"STS,0000,SCAN,,System,,Group,,Channel,,0,0,0,0,0,0,2,BLUE,2\r"]),
+            ("MDL", [b"\r", stream, b"\nMDL,BCD996P2\r"]),
+            ("VER", [stream, b"\n\r", b"VER,Version 1.10.00\r"]),
+            ("STS", [b" \r", stream, b"STS,0000,SCAN,,System,,Group,,Channel,,0,0,0,0,0,0,2,BLUE,2\r"]),
         ])
         self.assertEqual(radio.identify(), "Version 1.10.00")
         self.assertEqual(radio.live_display()["signal"], 2)
+        self.assertEqual(list(radio.control_channel_messages), [stream[:-1].decode()] * 3)
 
     def test_live_display_reports_control_channel_stream_without_reply(self):
         stream = b"MOT,15C,0,D110\r"
-        for replies in ([stream], [stream] * 130):
+        for replies in ([stream, b"\r"], [stream] * 130):
             radio = self.radio([("STS", replies)])
             with self.assertRaisesRegex(ScannerError, "control-channel data arrived without a scanner reply"):
                 radio.live_display()
             self.assertFalse(radio.synchronized)
+
+    def test_live_display_reports_missing_reply_after_only_blank_lines(self):
+        radio = self.radio([("MDL", [b"\r"] * 130)])
+        with self.assertRaisesRegex(ScannerError, "MDL: no complete reply"):
+            radio.identify()
 
     def test_display_keeps_priority_indicators_in_their_lcd_cells(self):
         def status(top_row):

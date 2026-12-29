@@ -299,17 +299,23 @@ class Scanner:
             saw_control_channel = False
             for _ in range(128):
                 reply = reply.lstrip(b"\n")
-                if not reply.endswith(b"\r") or not reply.startswith(CONTROL_CHANNEL_PREFIXES):
+                if not reply.endswith(b"\r"):
                     break
-                saw_control_channel = True
-                self.control_channel_messages.append(reply[:-1].decode("ascii", errors="replace"))
+                if reply.startswith(CONTROL_CHANNEL_PREFIXES):
+                    saw_control_channel = True
+                    self.control_channel_messages.append(reply[:-1].decode("ascii", errors="replace"))
+                elif reply.strip(b"\r\t "):
+                    break
                 if monotonic() >= deadline:
                     break
                 reply = self.port.read_until(b"\r", size=4096)
             reply = reply.lstrip(b"\n")
-            if saw_control_channel and (not reply.endswith(b"\r") or reply.startswith(CONTROL_CHANNEL_PREFIXES)):
+            blank = not reply.strip(b"\r\t ")
+            if saw_control_channel and (blank or not reply.endswith(b"\r") or reply.startswith(CONTROL_CHANNEL_PREFIXES)):
                 raise ScannerError(f"{command}: control-channel data arrived without a scanner reply. "
                                    "On the BCD996P2, use the rear port for C-CH Output, or turn it off.")
+            if blank:
+                reply = b""
         if not reply.endswith(b"\r"):
             raise ScannerError(f"{command}: no complete reply. Check USB, baud rate and scanner mode.")
         if command == "KEY" and reply == b"OK\r":
