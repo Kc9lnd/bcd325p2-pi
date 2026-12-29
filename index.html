@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.20.0</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.20.1</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -166,6 +166,8 @@
       </section>
       <p id="mem-usage-status" class="feedback" role="status"></p>
       <p>Browse saved conventional and trunked systems. Compare duplicate names by memory index.</p>
+      <p><strong>Before making changes, <a href="#full-backup-export">download a full backup</a>.</strong>
+        You can restore it to recover programming that was accidentally deleted.</p>
       <div class="actions">
         <button id="mem-read" type="button">Read saved systems</button>
         <button id="mem-list-systems" type="button" aria-controls="mem-systems-list" aria-expanded="false" hidden>View all systems</button>
@@ -521,7 +523,7 @@
         <p id="mem-overview-status" class="feedback" role="status"></p>
         <div class="table-scroll" id="mem-overview-table" tabindex="0" aria-labelledby="mem-overview-title" hidden>
           <table>
-            <thead><tr><th scope="col" id="mem-overview-select-heading" hidden>
+            <thead><tr><th scope="col" id="mem-overview-select-heading">
               <label><input type="checkbox" id="mem-overview-select"> All</label></th>
               <th scope="col">Name</th><th scope="col" id="mem-overview-detail">Details</th>
               <th scope="col">Index</th><th scope="col">Actions</th></tr></thead>
@@ -634,6 +636,7 @@
       <section class="preview" id="mem-preview" hidden aria-labelledby="mem-preview-title">
         <h3 id="mem-preview-title">Review change</h3>
         <p id="mem-summary"></p>
+        <p>Before applying changes, <a href="#full-backup-export">download a full backup</a> so you can restore your programming if needed.</p>
         <ul id="mem-delete-list" hidden></ul>
         <div class="table-scroll" id="mem-changes-wrap" tabindex="0" aria-label="Before and after values" hidden>
           <table>

@@ -474,10 +474,14 @@ def read_quick_key_usage(radio):
     return {"assignments": assignments, "complete": complete}
 
 
-def conventional_channels(radio, system, record):
-    for group, item, kind in containers(radio, system, record, "channels"):
+def grouped_rows(radio, system, record, section):
+    for group, item, kind in containers(radio, system, record, section):
         for index, row in get_rows(radio, system, group, item, kind):
             yield group, item, index, row
+
+
+def conventional_channels(radio, system, record):
+    return grouped_rows(radio, system, record, "channels")
 
 
 def memory_overview(radio, system, record, section=None):
@@ -493,8 +497,7 @@ def memory_overview(radio, system, record, section=None):
         return {"section": section, "rows": [
             dict(row_summary(index, row, kind, hex_ids=hex_ids, system_type=record[0]),
                  group=group, group_name=item[1])
-            for group, item, kind in containers(radio, system, record, section)
-            for index, row in get_rows(radio, system, group, item, kind)
+            for group, item, index, row in grouped_rows(radio, system, record, section)
         ]}
     if section == "channels":
         return {"section": "channels", "rows": [
@@ -596,7 +599,7 @@ def delete_plan(radio, selected, record):
 
 def validate_operation(data):
     fields(data, "Operation", ("action", "selection"), ("values",))
-    if data["action"] not in ("delete", "delete-systems", "delete-channels", "delete-frequencies", "edit-system", "rename", "save-row", "save-details", "save-system-details", "save-band-plan", "save-site-keys", "copy-rows", "copy-groups", "copy-sites"):
+    if data["action"] not in ("delete", "delete-systems", "delete-channels", "delete-sites", "delete-talkgroups", "delete-frequencies", "edit-system", "rename", "save-row", "save-details", "save-system-details", "save-band-plan", "save-site-keys", "copy-rows", "copy-groups", "copy-sites"):
         raise ValueError("Unknown memory operation")
     result = {"action": data["action"], "selection": selector(data["selection"])}
     if result["action"] == "delete-systems":
@@ -617,14 +620,16 @@ def validate_operation(data):
         if len(rows) < 2 or len(rows) != len(set(rows)):
             raise ValueError("Select at least two distinct frequencies")
         result["values"] = {"rows": rows}
-    elif result["action"] == "delete-channels":
+    elif result["action"] in ("delete-channels", "delete-sites", "delete-talkgroups"):
+        section = result["action"].removeprefix("delete-")
         if result["selection"].keys() != {"system"}:
-            raise ValueError("Choose one conventional system for channel deletion")
+            raise ValueError("Choose one saved system for deletion.")
         values = data.get("values")
-        fields(values, "Channel deletion", ("rows",), ())
-        rows = [memory_index(key) for key in entries(values["rows"], "Selected channels", 1000)]
+        fields(values, "Deletion", ("rows",), ())
+        limit = {"channels": 1000, "talkgroups": 500, "sites": 256}[section]
+        rows = [memory_index(key) for key in entries(values["rows"], f"Selected {section}", limit)]
         if len(rows) != len(set(rows)):
-            raise ValueError("Select each channel only once")
+            raise ValueError("Select each entry only once.")
         result["values"] = {"rows": rows}
     elif result["action"] in ("copy-groups", "copy-sites"):
         if result["selection"].keys() != {"system"}:
@@ -702,17 +707,29 @@ def frequency_delete_plan(radio, selected, record, keys):
             "signature": content_signature([selected, record[:2], site, targets])}
 
 
-def channel_delete_plan(radio, system, record, keys):
-    if record[0] != "CNV":
-        raise ValueError("Select a conventional system for channel deletion")
+def overview_delete_plan(radio, system, record, section, keys):
+    if section not in CONTAINERS[record[0]]:
+        raise ValueError(f"This system does not have {section} to delete.")
     requested = set(keys)
-    targets = {index: (group, item[1], row) for group, item, index, row
-               in conventional_channels(radio, system, record) if index in requested}
+    if section == "sites":
+        targets = {key: (item, list(get_rows(radio, system, key, item, kind)))
+                   for key, item, kind in containers(radio, system, record, section) if key in requested}
+    else:
+        targets = {index: (group, item[1], row)
+                   for group, item, index, row in grouped_rows(radio, system, record, section) if index in requested}
     if targets.keys() != requested:
-        raise ScannerError("A selected channel is no longer in this system. Refresh the list.")
-    return {"action": "delete-channels", "title": record[1], "system_index": system,
-            "rows": [{"index": key, "group": targets[key][1], "name": targets[key][2][0].strip(),
-                      "mhz": stored_frequency(targets[key][2][1])} for key in keys],
+        raise ScannerError(f"Some selected {section} are no longer in this system. Refresh the list.")
+
+    rows = []
+    for key in keys:
+        if section == "sites":
+            item, frequencies = targets[key]
+            rows.append({"index": key, "name": item[1].strip(), "frequencies": len(frequencies)})
+        else:
+            _, group, row = targets[key]
+            detail = {"mhz": stored_frequency(row[1])} if section == "channels" else {"id": row[1].strip()}
+            rows.append({"index": key, "group": group, "name": row[0].strip(), **detail})
+    return {"action": f"delete-{section}", "title": record[1], "system_index": system, "rows": rows,
             "signature": content_signature([system, record[:2], targets])}
 
 BAND_PLANS = {
@@ -1193,8 +1210,9 @@ def prepare_operation(radio, operation):
     if system_summary(selected["system"], record)["protected"]:
         raise ScannerError("The system is protected or did not report its protection status.")
     action = operation["action"]
-    if action == "delete-channels":
-        return channel_delete_plan(radio, selected["system"], record, operation["values"]["rows"])
+    if action in ("delete-channels", "delete-sites", "delete-talkgroups"):
+        return overview_delete_plan(radio, selected["system"], record, action.removeprefix("delete-"),
+                                    operation["values"]["rows"])
     if action == "copy-sites":
         return copy_site_selection(radio, operation, record)[0]
     if action == "copy-groups":
@@ -1379,21 +1397,26 @@ def delete_frequencies(radio, selected, plan):
                            + ", ".join(map(str, still_listed)) + ". Reload the site to check what remains.")
 
 
-def delete_channels(radio, system, plan):
+def delete_overview_entries(radio, system, plan):
+    section = plan["action"].removeprefix("delete-")
+    command = "DGR" if section == "sites" else "DCH"
     acknowledged = 0
     try:
         for row in plan["rows"]:
-            radio.set("DCH", row["index"])
+            radio.set(command, row["index"])
             acknowledged += 1
         record = get_system(radio, system)
+        remaining = (key for key, _, _ in containers(radio, system, record, section)) if section == "sites" else (
+            index for _, _, index, _ in grouped_rows(radio, system, record, section))
         selected = {row["index"] for row in plan["rows"]}
-        if any(index in selected for _, _, index, _ in conventional_channels(radio, system, record)):
-            raise ScannerError("The scanner still lists a selected channel after deletion.")
+        if any(key in selected for key in remaining):
+            raise ScannerError(f"The scanner still lists selected {section} after deletion.")
     except (ScannerError, OSError) as error:
         raise ScannerError(
             f"Scanner acknowledged {acknowledged} of {len(plan['rows'])} deletes before verification stopped. "
-            f"Refresh the channel list to check what remains. ({error})"
+            f"Refresh the {section} list to check what remains. ({error})"
         ) from error
+
 
 def apply_operation(radio, operation, expected):
     if operation["action"] == "copy-rows":
@@ -1495,8 +1518,8 @@ def apply_operation(radio, operation, expected):
         delete_record(radio, operation["selection"])
     elif plan["action"] == "delete-frequencies":
         delete_frequencies(radio, operation["selection"], plan)
-    elif plan["action"] == "delete-channels":
-        delete_channels(radio, operation["selection"]["system"], plan)
+    elif plan["action"] in ("delete-channels", "delete-sites", "delete-talkgroups"):
+        delete_overview_entries(radio, operation["selection"]["system"], plan)
     elif plan["action"] == "rename":
         selected = operation["selection"]
         command, count = ("SIN", 22) if plan["kind"] == "system" else (

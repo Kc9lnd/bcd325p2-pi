@@ -681,7 +681,8 @@ function memUpdateOverviewSelection() {
   memOverviewSelect.checked = count > 0 && count === checks.length;
   memOverviewSelect.indeterminate = count > 0 && count < checks.length;
   memOverviewDelete.disabled = !count;
-  memOverviewDelete.textContent = count ? `Preview channel deletion (${count} selected)` : "Preview channel deletion";
+  const entry = {channels: "channel", sites: "site", talkgroups: "talkgroup"}[memOverviewSection];
+  if (entry) memOverviewDelete.textContent = `Preview ${entry} deletion` + (count ? ` (${count} selected)` : "");
 }
 
 async function memRefreshOverview(system) {
@@ -704,13 +705,12 @@ async function memRefreshOverview(system) {
     const entries = document.createDocumentFragment();
     for (const item of rows) {
       const tr = document.createElement("tr");
-      if (channels) {
-        const check = document.createElement("input");
-        check.type = "checkbox";
-        check.value = item.index;
-        check.setAttribute("aria-label", `Select ${item.name || "channel"} in ${item.group_name}, index ${item.index}`);
-        tr.insertCell().append(check);
-      }
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.value = item.index;
+      const group = item.group_name ? ` in ${item.group_name}` : "";
+      check.setAttribute("aria-label", `Select ${item.name || "unnamed entry"}${group}, index ${item.index}`);
+      tr.insertCell().append(check);
       tr.insertCell().textContent = item.name || "Unnamed entry";
       const details = channels ? [item.group_name, item.mhz && `${item.mhz} MHz`]
         : sites ? [item.quick_key === "." ? "No quick key" : /^\d+$/.test(item.quick_key)
@@ -725,9 +725,8 @@ async function memRefreshOverview(system) {
       entries.append(tr);
     }
     memOverviewRows.replaceChildren(entries);
-    element("mem-overview-select-heading").hidden = !channels;
     element("mem-overview-table").hidden = !rows.length;
-    memOverviewDelete.hidden = !channels || !rows.length;
+    memOverviewDelete.hidden = !rows.length;
     showStatus(memOverviewStatus, rows.length ? `${rows.length} ${label} saved.` : `This system has no saved ${label}.`);
   } catch (error) {
     showStatus(memOverviewStatus, error.message, true);
@@ -767,6 +766,7 @@ for (const button of memOverviewButtons) {
   button.addEventListener("click", () => {
     if (operationActive || !memView) return;
     const section = button.dataset.memoryList;
+    memClearPreview();
     memShowOverview(memOverviewSection === section ? null : section);
     if (memOverviewSection) {
       run(memOverviewStatus, "Reading saved entries…", () => memRefreshOverview(memView.system));
@@ -793,17 +793,18 @@ memOverviewRows.addEventListener("change", event => {
 });
 memOverviewDelete.addEventListener("click", () => {
   const rows = memOverviewChecks().filter(check => check.checked).map(check => Number(check.value));
-  memPreviewChannelDeletion(rows);
+  memPreviewOverviewDeletion(memOverviewSection, rows);
 });
 
-function memPreviewChannelDeletion(rows) {
-  if (operationActive || !rows.length || memView?.system.type !== "CNV" || memView.system.protected) return;
-  if (rows.length > 1000) {
-    showStatus(memStatus, "Select up to 1,000 channels per deletion.", true);
+function memPreviewOverviewDeletion(section, rows) {
+  if (operationActive || !section || !rows.length || !memView || memView.system.protected) return;
+  const limit = {channels: 1000, talkgroups: 500, sites: 256}[section];
+  if (rows.length > limit) {
+    showStatus(memStatus, `Select up to ${limit.toLocaleString()} ${section} per deletion.`, true);
     return;
   }
   memCloseEditor();
-  memRequestPreview({action: "delete-channels", selection: memSelection("system"), values: {rows}});
+  memRequestPreview({action: `delete-${section}`, selection: memSelection("system"), values: {rows}});
 }
 
 function memRowChecks() {
@@ -837,7 +838,7 @@ memDeleteSelected.addEventListener("click", () => {
   if (operationActive) return;
   const rows = memRowChecks().filter(check => check.checked).map(check => Number(check.value));
   if (memSection.value === "channels") {
-    memPreviewChannelDeletion(rows);
+    memPreviewOverviewDeletion("channels", rows);
     return;
   }
   const selection = memSelection();
@@ -1375,23 +1376,28 @@ function memRequestPreview(operation) {
     const plan = await (await request("memory-preview", {operation})).json();
     if (revision !== memRevision) return;
     const rows = document.createDocumentFragment();
-    const channels = plan.action === "delete-channels";
+    const overview = ["delete-channels", "delete-sites", "delete-talkgroups"].includes(plan.action);
+    const section = plan.action.removeprefix("delete-");
     const systems = plan.action === "delete-systems";
-    const batch = channels || systems || plan.action === "delete-frequencies";
+    const batch = overview || systems || plan.action === "delete-frequencies";
     const deletion = batch || plan.action === "delete";
     memDeleteList.replaceChildren();
     memDeleteList.hidden = !batch;
     if (batch) {
       element("mem-summary").textContent = systems
         ? `Permanently delete ${plan.rows.length} saved system(s) and their contents.`
-        : channels
-        ? `Delete ${plan.rows.length} channels from “${plan.title}” (system index ${plan.system_index}). This cannot be undone in the app.`
+        : overview
+        ? `Delete ${plan.rows.length} ${section} from “${plan.title}” (system index ${plan.system_index}).` +
+          (section === "sites" ? " This also deletes the selected sites’ frequencies." : "")
         : `Delete ${plan.rows.length} frequencies from “${plan.title}” (site index ${plan.index}) in ${plan.system}. This cannot be undone in the app.`;
       for (const row of plan.rows) {
         const item = document.createElement("li");
         const frequency = row.mhz ? `${row.mhz} MHz · ` : "";
-        item.textContent = systems ? `${row.title} · index ${row.index} · ${row.descendants} contained entries` : channels ? `${row.name || "Unnamed channel"} · ${row.group} · ${frequency}index ${row.index}`
-          : `${frequency}index ${row.index}`;
+        const entry = [row.title ?? row.name, row.group, frequency ? `${row.mhz} MHz` : "",
+          row.id ? `ID ${row.id}` : "", `index ${row.index}`];
+        if (systems) entry.push(`${row.descendants} contained entries`);
+        if (section === "sites") entry.push(`${row.frequencies} frequencies`);
+        item.textContent = entry.filter(Boolean).join(" · ");
         memDeleteList.append(item);
       }
     } else if (deletion) {
@@ -1466,8 +1472,19 @@ function memRequestPreview(operation) {
     memPending = {operation, plan};
     memPreview.hidden = false;
     showStatus(memStatus, "Review the change below.");
-    if (channels || systems) memPreview.scrollIntoView({block: "start"});
+    if (overview || systems) memPreview.scrollIntoView({block: "start"});
   });
+}
+
+async function memReloadAfterOverviewDeletion() {
+  memCloseEditor();
+  memSection.value = "";
+  memOptions(memContainer, "Choose site or group", []);
+  memContainer.disabled = true;
+  memBulkKeyButton.hidden = true;
+  element("mem-container-actions").hidden = true;
+  element("mem-table-wrap").hidden = true;
+  if (!memOverviewPanel.hidden) await memRefreshOverview(memView.system);
 }
 
 memApply.addEventListener("click", async () => {
@@ -1476,11 +1493,12 @@ memApply.addEventListener("click", async () => {
   const plan = payload.plan;
   if (plan.action === "delete" &&
       !window.confirm(`Permanently delete ${plan.kind} “${plan.title}” (index ${plan.index})?`)) return;
-  const channels = plan.action === "delete-channels";
+  const overview = ["delete-channels", "delete-sites", "delete-talkgroups"].includes(plan.action);
+  const section = plan.action.removeprefix("delete-");
   const systems = plan.action === "delete-systems";
   if (systems && !window.confirm(`Permanently delete ${plan.rows.length} selected system(s) and their contents?`)) return;
-  const batch = channels || plan.action === "delete-frequencies";
-  if (batch && !window.confirm(`Permanently delete ${plan.rows.length} ${channels ? "channels" : "frequencies"} from “${plan.title}”?`)) return;
+  const batch = overview || plan.action === "delete-frequencies";
+  if (batch && !window.confirm(`Permanently delete ${plan.rows.length} ${section} from “${plan.title}”?`)) return;
   await run(memStatus, "Applying the confirmed change…", async () => {
     const siteKeys = plan.action === "save-site-keys";
     if (batch || systems || siteKeys || ["copy-rows", "copy-groups", "copy-sites"].includes(plan.action)) memClearPreview();
@@ -1533,12 +1551,8 @@ memApply.addEventListener("click", async () => {
         memSection.value = "";
         throw new Error(`${error.message} Choose Sites again to reload the current assignments.`);
       }
-      if (channels) {
-        memContainer.value = "";
-        memCloseEditor();
-        element("mem-container-actions").hidden = true;
-        element("mem-table-wrap").hidden = true;
-        if (!memOverviewPanel.hidden) await memRefreshOverview(memView.system);
+      if (overview) {
+        await memReloadAfterOverviewDeletion();
         throw error;
       }
       if (batch) {
@@ -1551,13 +1565,10 @@ memApply.addEventListener("click", async () => {
     }
     memCloseEditor();
     const selection = payload.operation.selection;
-    const message = batch ? `Deleted ${plan.rows.length} ${channels ? "channels" : "frequencies"}. Readback verified.` :
+    const message = batch ? `Deleted ${plan.rows.length} ${section}. Readback verified.` :
       plan.action === "delete" ? "Deletion verified on the scanner." : "Change verified on the scanner.";
-    if (channels) {
-      memContainer.value = "";
-      element("mem-container-actions").hidden = true;
-      element("mem-table-wrap").hidden = true;
-      if (!memOverviewPanel.hidden) await memRefreshOverview(memView.system);
+    if (overview) {
+      await memReloadAfterOverviewDeletion();
       showStatus(memStatus, message);
       return;
     }

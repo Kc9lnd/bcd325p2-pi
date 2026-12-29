@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 from memory import apply_operation, apply_site_copy, prepare_operation, read_memory, read_memory_usage, read_quick_key_usage, validate_operation
 from scanner import Scanner, ScannerError
@@ -32,6 +32,46 @@ class MemoryTests(unittest.TestCase):
         wire = SerialScript(exchanges)
         self.addCleanup(lambda: self.assertFalse(wire.exchanges))
         return Scanner(wire)
+
+    def test_bulk_site_delete_previews_frequencies_and_keeps_unselected_sites(self):
+        radio = Mock()
+        radio.systems.return_value = [(1, system_record("P25S", "County"))]
+        records = {2: ["", "North"], 3: ["", "South"], 4: ["", "West"]}
+        radio.set.side_effect = lambda command, key: records.pop(key)
+        operation = validate_operation({"action": "delete-sites", "selection": {"system": 1},
+                                        "values": {"rows": [2, 4]}})
+        with patch("memory.containers", side_effect=lambda *_: [(k, v, "frequency") for k, v in records.items()]), \
+                patch("memory.get_rows", return_value=[(5, ["08510100"])]) as frequencies:
+            plan = prepare_operation(radio, operation)
+            self.assertEqual([row["frequencies"] for row in plan["rows"]], [1, 1])
+            self.assertEqual([row["name"] for row in plan["rows"]], ["North", "West"])
+            frequencies.return_value = [(5, ["08520100"])]
+            with self.assertRaisesRegex(ScannerError, "changed after preview"):
+                apply_operation(radio, operation, plan)
+            radio.set.assert_not_called()
+            frequencies.return_value = [(5, ["08510100"])]
+            apply_operation(radio, operation, plan)
+        self.assertEqual(radio.set.call_args_list, [call("DGR", 2), call("DGR", 4)])
+        self.assertEqual(list(records), [3])
+
+    def test_bulk_talkgroups_delete_entries_across_groups(self):
+        radio = Mock()
+        radio.systems.return_value = [(1, system_record("P25S", "County"))]
+        records = {5: (2, ["", "North"], ["Fire", "50"]),
+                   6: (3, ["", "South"], ["EMS", "60"]),
+                   7: (3, ["", "South"], ["Keep", "70"])}
+        radio.set.side_effect = lambda command, key: records.pop(key)
+        operation = validate_operation({"action": "delete-talkgroups", "selection": {"system": 1},
+                                        "values": {"rows": [5, 6]}})
+        def saved_rows(*_):
+            return [(group, item, key, row) for key, (group, item, row) in records.items()]
+        with patch("memory.grouped_rows", side_effect=saved_rows):
+            plan = prepare_operation(radio, operation)
+            self.assertEqual([(row["group"], row["id"]) for row in plan["rows"]], [("North", "50"), ("South", "60")])
+            radio.set.assert_not_called()
+            apply_operation(radio, operation, plan)
+        self.assertEqual(radio.set.call_args_list, [call("DCH", 5), call("DCH", 6)])
+        self.assertEqual(list(records), [7])
 
     def test_bulk_system_delete_checks_preview_and_preserves_other_systems(self):
         radio = Mock()

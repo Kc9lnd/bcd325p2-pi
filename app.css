@@ -344,4 +344,5 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 }
 .at-capacity { color: #ffc0ac; font-weight: 700; }
 
-#mem-systems-table input[type="checkbox"] { width: 22px; min-height: 22px; }
+#mem-systems-table input[type="checkbox"],
+#mem-overview-table input[type="checkbox"] { width: 22px; min-height: 22px; }
