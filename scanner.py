@@ -386,10 +386,13 @@ class Scanner:
         # Some STS replies omit the dimmer or return an empty slot.
         color = fields[signal_index + 1] if len(fields) > signal_index + 1 else ""
         dimmer = fields[signal_index + 2] if len(fields) > signal_index + 2 else ""
+        backlight_on = color != "OFF" and dimmer in ("1", "2", "3")
+        if self.model == MODEL and color != "OFF" and dimmer not in ("0", "1", "2", "3"):
+            backlight_on = None
         return {
             "rows": rows,
             "signal": int(signal) if signal in ("0", "1", "2", "3", "4", "5") else None,
-            "backlight_on": dimmer in ("1", "2", "3") and (self.model != MOBILE_MODEL or color != "OFF"),
+            "backlight_on": backlight_on,
             "receiving": fields[rows_end:rows_end + 2] == ["1", "0"],
             "battery_low": self.model != MOBILE_MODEL and fields[rows_end + 2] == "1",
             **({

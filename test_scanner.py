@@ -69,11 +69,11 @@ class ScannerTests(unittest.TestCase):
         self.addCleanup(lambda: self.assertFalse(port.exchanges))
         return Scanner(port)
 
-    def test_display_backlight_tracks_dimmer_and_defaults_to_unlit(self):
+    def test_handheld_display_distinguishes_unreported_dimmer_from_backlight_off(self):
         status = "STS,0000,SCAN,,System,,Group,,Channel,,0,0,0,0,,,2"
-        for tail, lit in (("", False), (",RED,", False), (",RED,0", False),
+        for tail, lit in (("", None), (",RED,", None), (",OFF,", False), (",RED,0", False),
                           (",RED,1", True), (",RED,2", True), (",RED,3", True),
-                          (",RED,unknown", False)):
+                          (",RED,unknown", None)):
             with self.subTest(tail=tail):
                 radio = self.radio([("STS", status + tail)])
                 display = radio.live_display()

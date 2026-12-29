@@ -122,6 +122,7 @@ const liveInterval = 200;
 const liveRetryDelay = 4000;
 let liveTimer;
 let lastDisplay = "";
+let handheldBacklightPort = null;
 
 function showConnection(scanner) {
   const mobile = scanner.model === "BCD996P2";
@@ -157,8 +158,13 @@ function renderSignal(level, indicator = liveSignal) {
 }
 
 function renderDisplay(display) {
-  liveScreen.classList.toggle("scanner-lcd-lit", display.backlight_on === true);
-  liveScreen.dataset.lightColor = display.backlight_on ? display.backlight_color ?? "" : "";
+  const handheldPort = display.connection?.model === "BCD325P2" ? display.connection.port : null;
+  // A handheld status reply can omit the dimmer. Keep the last reported state for that port.
+  if (display.backlight_on !== null || handheldPort === null || handheldPort !== handheldBacklightPort) {
+    liveScreen.classList.toggle("scanner-lcd-lit", display.backlight_on === true);
+    liveScreen.dataset.lightColor = display.backlight_on ? display.backlight_color ?? "" : "";
+  }
+  handheldBacklightPort = handheldPort;
   const fingerprint = JSON.stringify(display);
   if (lastDisplay === fingerprint) return;
   lastDisplay = fingerprint;
@@ -237,8 +243,10 @@ function renderDisplay(display) {
 }
 
 function showDisplayError(error) {
-  liveScreen.classList.remove("scanner-lcd-lit");
-  liveScreen.dataset.lightColor = "";
+  if (handheldBacklightPort === null) {
+    liveScreen.classList.remove("scanner-lcd-lit");
+    liveScreen.dataset.lightColor = "";
+  }
   renderSignal(null);
   for (const signal of liveScreen.querySelectorAll(".scanner-signal-inline")) signal.hidden = true;
   lastDisplay = "";
