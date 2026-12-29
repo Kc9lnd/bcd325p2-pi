@@ -9,7 +9,7 @@ Already installed? See [how to update the programmer](#update-an-existing-checko
 ## Scanner models
 
 - **BCD325P2** has been tested on physical hardware.
-- **BCD996P2** has been tested on physical hardware running firmware **1.11.07**. The on-screen scanner controls, RadioReference CSV import, talkgroup carryover into a second system, and full backup and restore all passed.
+- **BCD996P2** has been tested on Ubuntu with a physical scanner running firmware **1.11.07**. The on-screen scanner controls, RadioReference CSV import, talkgroup carryover into a second system, and full backup and restore all passed.
 
 Use the BCD996P2’s front USB port and AC power. If automatic detection cannot identify the port, run `python3 scanner.py ports`, then specify its device with `--port`. If you connect both models, select one with `--port` when starting the app.
 
@@ -32,7 +32,7 @@ The table records web app and USB scanner tests independently.
 | Platform | Web app | USB scanner connection |
 | --- | --- | --- |
 | Raspberry Pi OS (Raspbian) | Tested | Tested with a physical BCD325P2 |
-| Ubuntu | Tested | Tested with a physical BCD325P2 |
+| Ubuntu | Tested | Tested with physical BCD325P2 and BCD996P2 scanners |
 | Debian | Tested | Pending |
 | Windows 11 (VM) | Tested | Pending |
 
