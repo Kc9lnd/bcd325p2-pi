@@ -403,7 +403,7 @@ class WebTests(unittest.TestCase):
         display = b"STS,0000,SCAN,,System,,Group,,Channel,,1,0,0,0,0,0,4,BLUE,2\r"
         port = SerialScript([
             ("MDL", [message, b"MDL,BCD996P2\r"]), ("VER", "VER,Version 1.00.00"),
-            ("STS", [message, display]), ("MDL", [message]),
+            ("STS", [message, display]), ("STS", [message]), ("STS", display), ("MDL", [message]),
         ])
         radio = Radio("/dev/ttyACM0", 115200)
         with patch("web.connect") as connect:
@@ -413,6 +413,13 @@ class WebTests(unittest.TestCase):
             self.assertEqual(result["control_channel_messages"], [message[:-1].decode()] * 2)
             result = radio.run("live-display")
             self.assertIn("without a scanner reply", result["display_error"])
+            self.assertTrue(result["control_channel_timeout"])
+            self.assertEqual(result["control_channel_messages"], [message[:-1].decode()])
+            self.assertEqual(result["connection"]["model"], "BCD996P2")
+            self.assertEqual(radio.run("live-display")["signal"], 4)
+            radio.live_identity_expires = 0
+            result = radio.run("live-display")
+            self.assertTrue(result["control_channel_timeout"])
             self.assertEqual(result["control_channel_messages"], [message[:-1].decode()])
             self.assertNotIn("connection", result)
         self.assertFalse(port.exchanges)

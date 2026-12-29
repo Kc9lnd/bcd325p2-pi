@@ -84,6 +84,10 @@ class ScannerError(Exception):
     pass
 
 
+class ControlChannelTimeout(ScannerError):
+    pass
+
+
 class Rejected(ScannerError):
     pass
 
@@ -328,8 +332,8 @@ class Scanner:
             reply = reply.lstrip(b"\n")
             blank = not reply.strip(b"\r\t ")
             if saw_control_channel and (blank or not reply.endswith(b"\r") or reply.startswith(CONTROL_CHANNEL_PREFIXES)):
-                raise ScannerError(f"{command}: control-channel data arrived without a scanner reply. "
-                                   "On the BCD996P2, use the rear port for C-CH Output, or turn it off.")
+                raise ControlChannelTimeout(f"{command}: control-channel data arrived without a scanner reply. "
+                                            "On the BCD996P2, use the rear port for C-CH Output, or turn it off.")
             if blank:
                 reply = b""
         if not reply.endswith(b"\r"):

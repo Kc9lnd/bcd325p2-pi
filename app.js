@@ -122,6 +122,7 @@ const liveInterval = 200;
 const liveRetryDelay = 4000;
 let liveTimer;
 let lastDisplay = "";
+let lastDisplayAt = -Infinity;
 let controlChannelMessages = [];
 
 function showConnection(scanner) {
@@ -251,7 +252,7 @@ function refreshDisplay() {
   if (document.hidden || !liveEnabled.checked || liveRead || operationActive) return;
   liveRead = (async () => {
     const started = performance.now();
-    let retry = false;
+    let retryDelay = null;
     try {
       const display = await (await request("live-display")).json();
       if (liveEnabled.checked && !document.hidden) {
@@ -264,20 +265,24 @@ function refreshDisplay() {
           if (follow) output.scrollTop = output.scrollHeight;
         }
         if (display.display_error) {
-          retry = true;
-          showDisplayError(display.display_error);
+          const interrupted = display.control_channel_timeout === true;
+          retryDelay = interrupted ? 250 : liveRetryDelay;
+          if (!interrupted || performance.now() - lastDisplayAt >= 2500) {
+            showDisplayError(display.display_error);
+          }
         } else {
           renderDisplay(display);
+          lastDisplayAt = performance.now();
           if (liveStatus.textContent) showStatus(liveStatus, "");
         }
       }
     } catch (error) {
-      retry = true;
+      retryDelay = liveRetryDelay;
       if (liveEnabled.checked && !document.hidden) showDisplayError(error.message);
     } finally {
       liveRead = null;
       if (liveEnabled.checked && !document.hidden && !operationActive) {
-        const delay = retry ? liveRetryDelay : Math.max(50, liveInterval - (performance.now() - started));
+        const delay = retryDelay ?? Math.max(50, liveInterval - (performance.now() - started));
         liveTimer = setTimeout(refreshDisplay, delay);
       }
     }

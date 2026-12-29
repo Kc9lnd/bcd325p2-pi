@@ -16,6 +16,7 @@ import secrets
 import shutil
 import subprocess
 import threading
+from time import monotonic
 
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
 from memory import apply_operation, prepare_operation, read_band_plan, read_memory, read_memory_usage, read_quick_key_usage, selector, validate_operation
@@ -27,7 +28,7 @@ from profiles import CONFIRM, apply_quick_key_states, capture, replacement, vali
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
 from trunk import TRUNK_TYPES, program_trunk, validate_p25, validate_trunk
 from rr_import import apply_import, parse_channels, parse_sites, parse_talkgroups, plan_import, targets, validate_selection
-from scanner import (CTCSS_TONES, DCS_CODES, BAUD_RATES, LIVE_KEYS, MOBILE_MODEL, MOBILE_ONLY_KEYS, MODEL, ScannerError, connect, display_mhz,
+from scanner import (CTCSS_TONES, DCS_CODES, BAUD_RATES, LIVE_KEYS, MOBILE_MODEL, MOBILE_ONLY_KEYS, MODEL, ControlChannelTimeout, ScannerError, connect, display_mhz,
                      find_scanner_port, name, parse_csv)
 
 TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
@@ -65,6 +66,8 @@ class Radio:
         self.device = device
         self.baud = baud
         self.lock = threading.Lock()
+        self.live_identity = None
+        self.live_identity_expires = 0
 
     def run(self, action, system=None, groups=None):
         if not self.lock.acquire(blocking=False):
@@ -76,11 +79,21 @@ class Radio:
                     scanner.control_channel_messages.clear()
                     result = {}
                     try:
-                        firmware = scanner.identify()
-                        result["connection"] = {"model": scanner.model, "firmware": firmware,
-                                                "port": device, "baud": self.baud}
+                        if (self.live_identity and self.live_identity["port"] == device
+                                and monotonic() < self.live_identity_expires):
+                            scanner.model = self.live_identity["model"]
+                        else:
+                            firmware = scanner.identify()
+                            self.live_identity = {"model": scanner.model, "firmware": firmware,
+                                                  "port": device, "baud": self.baud}
+                            self.live_identity_expires = monotonic() + 30
+                        result["connection"] = self.live_identity
                         result.update(scanner.live_display())
                     except (ScannerError, OSError) as error:
+                        if isinstance(error, ControlChannelTimeout):
+                            result["control_channel_timeout"] = True
+                        else:
+                            self.live_identity = None
                         if not result and not scanner.control_channel_messages:
                             raise
                         result["display_error"] = str(error)
@@ -88,6 +101,7 @@ class Radio:
                     return result
                 firmware = scanner.identify()
                 if action == "identify":
+                    self.live_identity = None
                     return {"model": scanner.model, "firmware": firmware, "port": device, "baud": self.baud}
                 if action == "live-key":
                     scanner.press_live_key(system)
