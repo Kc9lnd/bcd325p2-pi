@@ -188,6 +188,16 @@ function renderDisplay(display) {
           signal.classList.add("scanner-signal-inline");
           renderSignal(display.signal, signal);
           cell.append(signal);
+        } else if (glyph.kind === "close-call") {
+          if (glyph.label) {
+            const icon = document.createElement("span");
+            icon.className = "scanner-close-call-icon";
+            icon.dataset.dnd = glyph.dnd;
+            icon.setAttribute("role", "img");
+            icon.setAttribute("aria-label", glyph.label);
+            icon.title = glyph.label;
+            cell.append(icon);
+          }
         } else {
           cell.title = glyph.label;
           const label = document.createElement("span");
@@ -207,7 +217,7 @@ function renderDisplay(display) {
   indicators.textContent = [
     display.receiving && "Receiving",
     display.battery_low && "Low battery",
-    display.close_call && "Close Call",
+    display.close_call && "Close Call LED",
     display.weather_alert && (display.weather_alert === "1" ? "Weather alert" : `Weather alert ${display.weather_alert}`),
     display.alert && !display.weather_alert && "Alert",
   ].filter(Boolean).join(" · ");

@@ -232,6 +232,28 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
   letter-spacing: 0;
 }
 .scanner-lcd-glyph > span { font-size: .68em; font-weight: 700; }
+.scanner-close-call-icon {
+  display: inline-block;
+  position: relative;
+  top: .65rem;
+  width: .9rem;
+  height: .9rem;
+  vertical-align: baseline;
+  background:
+    linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat;
+}
+.scanner-close-call-icon::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: radial-gradient(circle, currentColor 0 1px, var(--lcd-bg) 1.5px);
+}
+.scanner-close-call-icon[data-dnd="true"]::after {
+  background: radial-gradient(circle, var(--lcd-bg) 0 1px, currentColor 1.5px);
+}
 .scanner-indicators {
   display: flex;
   align-items: center;

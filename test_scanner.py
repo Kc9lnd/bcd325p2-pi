@@ -107,6 +107,31 @@ class ScannerTests(unittest.TestCase):
         handheld = self.radio([("STS", priority_on)])
         self.assertNotIn("glyphs", handheld.live_display()["rows"][0])
 
+    def test_mobile_display_reads_close_call_icon_independently_of_led(self):
+        def status(top_tiles, bottom_tiles, led):
+            rows = [f"  {top_tiles} Scan", f"  {bottom_tiles} GPS", "Channel", "S0:1"]
+            cells = ",".join(f"{row:<16}," for row in rows)
+            return f"STS,0010,{cells},0,0,0,0,{led},0,0,BLUE,2".encode("latin-1")
+
+        radio = self.radio([
+            ("STS", status("\x87\x88", "\x89\x8a", 0)),
+            ("STS", status("\xb5\xb6", "\xb7\xb8", 0)),
+            ("STS", status("  ", "  ", 1)),
+        ])
+        radio.model = "BCD996P2"
+        priority, dnd, off = (radio.live_display() for _ in range(3))
+        for frame, label, is_dnd in ((priority, "Close Call Priority", False),
+                                     (dnd, "Close Call Do Not Disturb", True)):
+            self.assertEqual(frame["rows"][0]["glyphs"], [
+                {"start": 2, "cells": 2, "kind": "close-call", "label": label, "dnd": is_dnd},
+            ])
+            self.assertEqual(frame["rows"][1]["glyphs"], [
+                {"start": 2, "cells": 2, "kind": "close-call", "label": "", "dnd": False},
+            ])
+            self.assertFalse(frame["close_call"])
+        self.assertNotIn("glyphs", off["rows"][0])
+        self.assertTrue(off["close_call"])
+
     def test_resume_scan_preserves_a_rejected_write(self):
         radio = self.radio([
             ("PRG", "PRG,OK"), ("SIF,2", "SIF,NG"), ("EPG", "EPG,OK"),

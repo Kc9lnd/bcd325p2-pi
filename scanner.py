@@ -26,21 +26,28 @@ MOBILE_LCD_GLYPHS = {
     "\x80": ("█", "Activity", False),
     "\x81": ("↑", "Scanning up", False),
     "\x82": ("↓", "Scanning down", False),
-    "\x87\x88\x89\x8a": ("◎", "Close Call", False),
     "\x8b": ("F", "Function", True),
     "\x8c": ("P", "Priority channel", True),
     "\x8d\x8e\x8f\x90": ("HOLD", "Hold", False),
     "\x95\x96\x97": ("L/O", "Lockout", False),
     "\xa1\xa2": ("PRI", "Priority scan", False),
     "\xa3\xa4\xa5": ("ATT", "Attenuation", False),
-    "\xb5\xb6\xb7\xb8": ("◎", "Close Call Do Not Disturb", True),
     "\xbb\xbc": ("MUTE", "Mute", False),
     "\xc5\xc6\xc7": ("IFX", "Intermediate frequency exchange", False),
     "\xc8\xc9\xca": ("SCR", "Broadcast screen", False),
     "\xcc": ("°", "Degrees", False),
     "\xcd\xce\xcf": ("REP", "Repeater reverse", False),
 }
-MOBILE_LCD_SYMBOLS = re.compile(r"(?P<signal>[\xa6-\xad]{1,2})|" + "|".join(map(re.escape, MOBILE_LCD_GLYPHS)))
+# Close Call crosses two small-font LCD rows. Each row carries a pair of tiles.
+MOBILE_CLOSE_CALL = {
+    "\x87\x88": "Close Call Priority",
+    "\xb5\xb6": "Close Call Do Not Disturb",
+    "\x89\x8a": "",
+    "\xb7\xb8": "",
+}
+MOBILE_LCD_SYMBOLS = re.compile(
+    r"(?P<signal>[\xa6-\xad]{1,2})|" + "|".join(map(re.escape, MOBILE_LCD_GLYPHS | MOBILE_CLOSE_CALL))
+)
 SERIAL_INSTALL = "Install Python serial support with: sudo apt install python3-serial"
 LIVE_KEYS = {
     "scan": "S",
@@ -337,6 +344,9 @@ class Scanner:
                     glyph = {"start": match.start(), "cells": len(match[0])}
                     if match.lastgroup == "signal":
                         glyph["kind"] = "signal"
+                    elif match[0] in MOBILE_CLOSE_CALL:
+                        glyph.update(kind="close-call", label=MOBILE_CLOSE_CALL[match[0]],
+                                     dnd=match[0] == "\xb5\xb6")
                     else:
                         text, label, reverse = MOBILE_LCD_GLYPHS[match[0]]
                         glyph.update(text=text, label=label, reverse=reverse)
