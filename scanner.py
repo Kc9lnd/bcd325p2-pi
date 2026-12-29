@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from time import monotonic
 
 MODEL = "BCD325P2"
 MOBILE_MODEL = "BCD996P2"
@@ -21,6 +22,7 @@ MOBILE_ONLY_KEYS = {"priority": ("P", "P"), "weather": ("W", "P"),
                     "system-hold": ("H", "L"), "function-lock": ("F", "L")}
 MOBILE_KEYS = {"light": "V", "scroll-press": "F"}
 MOBILE_LCD_COLORS = {"BLUE", "RED", "MAGENTA", "GREEN", "CYAN", "YELLOW", "WHITE"}
+CONTROL_CHANNEL_PREFIXES = (b"MOT,", b"EDW,", b"EDN,", b"LTR,", b"P25,")
 # Small-font LCD symbols shared by the BCD325P2 and BCD996P2.
 LCD_GLYPHS = {
     "\x80": ("█", "Activity", False),
@@ -290,6 +292,21 @@ class Scanner:
         if self.port.write(request) != len(request):
             raise ScannerError(f"{command}: incomplete serial write")
         reply = self.port.read_until(b"\r", size=4096)
+        if command in ("MDL", "VER", "STS"):
+            deadline = monotonic() + 1.0
+            saw_control_channel = False
+            for _ in range(128):
+                reply = reply.lstrip(b"\n")
+                if not reply.endswith(b"\r") or not reply.startswith(CONTROL_CHANNEL_PREFIXES):
+                    break
+                saw_control_channel = True
+                if monotonic() >= deadline:
+                    break
+                reply = self.port.read_until(b"\r", size=4096)
+            reply = reply.lstrip(b"\n")
+            if saw_control_channel and (not reply.endswith(b"\r") or reply.startswith(CONTROL_CHANNEL_PREFIXES)):
+                raise ScannerError(f"{command}: control-channel data arrived without a scanner reply. "
+                                   "On the BCD996P2, use the rear port for C-CH Output, or turn it off.")
         if not reply.endswith(b"\r"):
             raise ScannerError(f"{command}: no complete reply. Check USB, baud rate and scanner mode.")
         if command == "KEY" and reply == b"OK\r":

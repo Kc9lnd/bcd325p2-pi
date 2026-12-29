@@ -17,7 +17,9 @@ class SerialScript:
         expected, reply = self.exchanges.popleft()
         if request != expected.encode("ascii") + b"\r":
             raise AssertionError(f"Expected {expected!r}, sent {request!r}")
-        if isinstance(reply, bytes):
+        if isinstance(reply, list):
+            self.reply = deque(reply)
+        elif isinstance(reply, bytes):
             self.reply = reply + b"\r"
         else:
             self.reply = reply.encode("ascii") + b"\r" if reply is not None else b""
@@ -25,6 +27,8 @@ class SerialScript:
 
     def read_until(self, delimiter, size):
         assert delimiter == b"\r"
+        if isinstance(self.reply, deque):
+            return self.reply.popleft() if self.reply else b""
         return self.reply
 
 
@@ -79,6 +83,24 @@ class ScannerTests(unittest.TestCase):
                 display = radio.live_display()
                 self.assertEqual(display["signal"], 2)
                 self.assertIs(display["backlight_on"], lit)
+
+    def test_live_display_skips_control_channel_messages(self):
+        stream = b"MOT,15C,0,D110,Control channel data\r"
+        radio = self.radio([
+            ("MDL", [stream, b"\nMDL,BCD996P2\r"]),
+            ("VER", [stream, b"VER,Version 1.10.00\r"]),
+            ("STS", [stream, b"STS,0000,SCAN,,System,,Group,,Channel,,0,0,0,0,0,0,2,BLUE,2\r"]),
+        ])
+        self.assertEqual(radio.identify(), "Version 1.10.00")
+        self.assertEqual(radio.live_display()["signal"], 2)
+
+    def test_live_display_reports_control_channel_stream_without_reply(self):
+        stream = b"MOT,15C,0,D110\r"
+        for replies in ([stream], [stream] * 130):
+            radio = self.radio([("STS", replies)])
+            with self.assertRaisesRegex(ScannerError, "control-channel data arrived without a scanner reply"):
+                radio.live_display()
+            self.assertFalse(radio.synchronized)
 
     def test_display_keeps_priority_indicators_in_their_lcd_cells(self):
         def status(top_row):
