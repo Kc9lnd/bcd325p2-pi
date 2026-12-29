@@ -196,9 +196,7 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
   margin-top: 14px;
 }
 .scanner-lcd {
-  width: 92%;
-  min-width: min(100%, 16rem);
-  margin-inline: auto;
+  width: min(100%, 15.5rem);
   min-height: 104px;
   border: 1px solid #536e70;
   border-radius: 8px;
