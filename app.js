@@ -163,7 +163,8 @@ function renderDisplay(display) {
   if (lastDisplay === fingerprint) return;
   lastDisplay = fingerprint;
   const inlineSignal = display.rows.some(row => row.glyphs?.some(glyph => glyph.kind === "signal"));
-  renderSignal(inlineSignal || display.connection?.model === "BCD996P2" ? null : display.signal);
+  const showFallbackSignal = !inlineSignal && display.connection?.model !== "BCD996P2" && display.signal > 0;
+  renderSignal(showFallbackSignal ? display.signal : null);
 
   const rows = display.rows.map(row => {
     const line = document.createElement("div");
