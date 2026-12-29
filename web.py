@@ -4,6 +4,7 @@ import argparse
 import base64
 import csv
 import errno
+from concurrent.futures import Future
 from datetime import datetime, timezone
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -71,10 +72,39 @@ class Radio:
         self.device = device
         self.baud = baud
         self.lock = threading.Lock()
+        self.live_read_lock = threading.Lock()
+        self.live_read = None
         self.live_identity = None
         self.live_identity_expires = 0
 
     def run(self, action, system=None, groups=None):
+        if action != "live-display":
+            return self.run_serial(action, system, groups)
+
+        with self.live_read_lock:
+            pending = self.live_read
+            if pending is None:
+                self.live_read = Future()
+        if pending is not None:
+            try:
+                return pending.result(timeout=6).copy()
+            except TimeoutError:
+                if pending.done():
+                    raise
+                raise Busy("A live scanner read is still in progress.") from None
+
+        try:
+            result = self.run_serial(action)
+            self.live_read.set_result(result.copy())
+            return result
+        except BaseException as error:
+            self.live_read.set_exception(error)
+            raise
+        finally:
+            with self.live_read_lock:
+                self.live_read = None
+
+    def run_serial(self, action, system=None, groups=None):
         if not self.lock.acquire(blocking=False):
             raise Busy("The scanner is busy. Wait for the current operation to finish.")
         try:
@@ -357,6 +387,8 @@ class Handler(BaseHTTPRequestHandler):
             self.respond_json(409, {"error": str(error), "busy_reason": error.reason})
         except (ScannerError, OSError) as error:
             message = str(error)
+            if self.path == "/api/live-display":
+                self.log_error("Live display failed: %r", message)
             if self.path in {"/api/program", "/api/p25-program", "/api/trunk-program"}:
                 message += " Check the scanner for a partial system before retrying."
             if self.path == "/api/rr-program":

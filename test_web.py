@@ -1,10 +1,11 @@
 import base64
+from concurrent.futures import Future, ThreadPoolExecutor
 from http.client import HTTPConnection
 import json
 import errno
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -513,10 +514,42 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.call("/api/program", {"csv": "x" * MAX_REQUEST})[0], 413)
         self.radio.run.assert_not_called()
 
+    def test_overlapping_live_requests_share_one_serial_read(self):
+        entered = Event()
+        waiting = Event()
+        finish = Event()
+
+        class ObservedFuture(Future):
+            def result(self, timeout=None):
+                waiting.set()
+                return super().result(timeout)
+
+        def read(action):
+            entered.set()
+            self.assertTrue(finish.wait(2))
+            return {"rows": [], "control_channel_messages": ["P25,example"]}
+
+        radio = Radio("/dev/ttyACM0", 115200)
+        with patch("web.Future", ObservedFuture), patch.object(radio, "run_serial", side_effect=read) as serial_read:
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                first = workers.submit(radio.run, "live-display")
+                try:
+                    self.assertTrue(entered.wait(2))
+                    second = workers.submit(radio.run, "live-display")
+                    self.assertTrue(waiting.wait(2))
+                finally:
+                    finish.set()
+                first_result, second_result = first.result(2), second.result(2)
+                self.assertEqual(first_result, second_result)
+                self.assertIsNot(first_result, second_result)
+                serial_read.assert_called_once_with("live-display")
+
     def test_radio_lock_prevents_overlapping_operations(self):
         radio = Radio("/dev/ttyACM0", 115200)
-        with radio.lock, self.assertRaises(Busy):
-            radio.run("identify")
+        with radio.lock:
+            for action in ("identify", "live-display"):
+                with self.assertRaises(Busy):
+                    radio.run(action)
 
     def test_response_handles_client_disconnect_during_headers_or_body(self):
         for stage, error in (("end_headers", BrokenPipeError), ("write", ConnectionResetError)):
