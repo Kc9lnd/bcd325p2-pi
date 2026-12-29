@@ -216,11 +216,19 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 }
 .scanner-lcd-line {
   white-space: pre;
-  letter-spacing: clamp(.045em, .3vw, .14em);
+  --lcd-spacing: clamp(.045em, .3vw, .14em);
+  letter-spacing: var(--lcd-spacing);
 }
 .scanner-lcd-line[data-large="true"] { font-size: 1.18em; }
 .scanner-lcd-reverse { background: var(--lcd-text); color: var(--lcd-bg); }
 .scanner-lcd-underline { text-decoration: underline; }
+.scanner-lcd-glyph {
+  display: inline-block;
+  width: calc(var(--glyph-cells) * (1ch + var(--lcd-spacing)));
+  text-align: center;
+  letter-spacing: 0;
+}
+.scanner-lcd-glyph > span { font-size: .68em; font-weight: 700; }
 .scanner-indicators {
   display: flex;
   align-items: center;

@@ -80,6 +80,29 @@ class ScannerTests(unittest.TestCase):
                 self.assertEqual(display["signal"], 2)
                 self.assertIs(display["backlight_on"], lit)
 
+    def test_mobile_display_keeps_priority_indicators_in_their_lcd_cells(self):
+        def status(top_row):
+            rows = [top_row, "County, Dispatch", "\x8c  \xa3\xa4\xa5", "S0:1"]
+            cells = ",".join(f"{row:<16}," for row in rows)
+            return f"STS,0100,{cells},0,0,0,0,0,0,3,BLUE,2".encode("latin-1")
+
+        priority_on = status("\x8b  \xa1\xa2")
+        priority_off = status("\x8b")
+        radio = self.radio([("STS", priority_on), ("STS", priority_off)])
+        radio.model = "BCD996P2"
+        on_frame = radio.live_display()
+        off_frame = radio.live_display()
+        self.assertEqual(on_frame["rows"][0]["glyphs"][1], {
+            "start": 3, "cells": 2, "text": "PRI", "label": "Priority scan", "reverse": False,
+        })
+        self.assertEqual([glyph["text"] for glyph in off_frame["rows"][0]["glyphs"]], ["F"])
+        self.assertEqual(on_frame["rows"][1]["text"], "County, Dispatch")
+        self.assertEqual([(glyph["start"], glyph["text"], glyph["reverse"])
+                          for glyph in on_frame["rows"][2]["glyphs"]],
+                         [(0, "P", True), (3, "ATT", False)])
+        handheld = self.radio([("STS", priority_on)])
+        self.assertNotIn("glyphs", handheld.live_display()["rows"][0])
+
     def test_resume_scan_preserves_a_rejected_write(self):
         radio = self.radio([
             ("PRG", "PRG,OK"), ("SIF,2", "SIF,NG"), ("EPG", "EPG,OK"),

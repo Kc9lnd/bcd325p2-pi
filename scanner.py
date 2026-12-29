@@ -21,6 +21,26 @@ MOBILE_ONLY_KEYS = {"priority": ("P", "P"), "weather": ("W", "P"),
                     "system-hold": ("H", "L"), "function-lock": ("F", "L")}
 MOBILE_KEYS = {"light": "V", "scroll-press": "F"}
 MOBILE_LCD_COLORS = {"BLUE", "RED", "MAGENTA", "GREEN", "CYAN", "YELLOW", "WHITE"}
+# Multi-cell symbols in Uniden's BCD996P2 small-font character table.
+MOBILE_LCD_GLYPHS = {
+    "\x80": ("█", "Activity", False),
+    "\x81": ("↑", "Scanning up", False),
+    "\x82": ("↓", "Scanning down", False),
+    "\x87\x88\x89\x8a": ("◎", "Close Call", False),
+    "\x8b": ("F", "Function", True),
+    "\x8c": ("P", "Priority channel", True),
+    "\x8d\x8e\x8f\x90": ("HOLD", "Hold", False),
+    "\x95\x96\x97": ("L/O", "Lockout", False),
+    "\xa1\xa2": ("PRI", "Priority scan", False),
+    "\xa3\xa4\xa5": ("ATT", "Attenuation", False),
+    "\xb5\xb6\xb7\xb8": ("◎", "Close Call Do Not Disturb", True),
+    "\xbb\xbc": ("MUTE", "Mute", False),
+    "\xc5\xc6\xc7": ("IFX", "Intermediate frequency exchange", False),
+    "\xc8\xc9\xca": ("SCR", "Broadcast screen", False),
+    "\xcc": ("°", "Degrees", False),
+    "\xcd\xce\xcf": ("REP", "Repeater reverse", False),
+}
+MOBILE_LCD_SYMBOLS = re.compile("|".join(map(re.escape, MOBILE_LCD_GLYPHS)))
 SERIAL_INSTALL = "Install Python serial support with: sudo apt install python3-serial"
 LIVE_KEYS = {
     "scan": "S",
@@ -307,14 +327,19 @@ class Scanner:
         rows_end = row_count * 2
         if len(fields) < rows_end + 7 or fields[rows_end] not in ("0", "1"):
             raise ScannerError("STS: incomplete display data")
-        rows = [
-            {
-                "text": re.sub(r"[^ -~]", "·", fields[2 * index]),
-                "style": fields[2 * index + 1],
-                "large": size == "1",
-            }
-            for index, size in enumerate(form)
-        ]
+        rows = []
+        for index, size in enumerate(form):
+            raw, style = fields[2 * index:2 * index + 2]
+            row = {"text": re.sub(r"[^ -~]", "·", raw), "style": style, "large": size == "1"}
+            if self.model == MOBILE_MODEL and size == "0":
+                glyphs = []
+                for match in MOBILE_LCD_SYMBOLS.finditer(raw):
+                    text, label, reverse = MOBILE_LCD_GLYPHS[match[0]]
+                    glyphs.append({"start": match.start(), "cells": len(match[0]),
+                                   "text": text, "label": label, "reverse": reverse})
+                if glyphs:
+                    row["glyphs"] = glyphs
+            rows.append(row)
         signal = fields[rows_end + 6]
         # Some STS replies omit the dimmer or return an empty slot.
         color = fields[rows_end + 7] if len(fields) > rows_end + 7 else ""

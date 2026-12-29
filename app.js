@@ -169,17 +169,29 @@ function renderDisplay(display) {
     line.className = "scanner-lcd-line";
     line.dataset.large = row.large;
     const text = row.text || " ";
-    if (!row.style.trim()) {
+    if (!row.style.trim() && !row.glyphs?.length) {
       line.textContent = text;
       return line;
     }
-    Array.from(text).forEach((character, index) => {
+    const glyphs = new Map((row.glyphs ?? []).map(glyph => [glyph.start, glyph]));
+    for (let index = 0; index < text.length;) {
       const cell = document.createElement("span");
-      if (row.style[index] === "*") cell.className = "scanner-lcd-reverse";
-      if (row.style[index] === "_") cell.className = "scanner-lcd-underline";
-      cell.textContent = character;
+      const glyph = glyphs.get(index);
+      if (row.style[index] === "*" || glyph?.reverse) cell.classList.add("scanner-lcd-reverse");
+      if (row.style[index] === "_") cell.classList.add("scanner-lcd-underline");
+      if (glyph) {
+        cell.classList.add("scanner-lcd-glyph");
+        cell.style.setProperty("--glyph-cells", glyph.cells);
+        cell.title = glyph.label;
+        const label = document.createElement("span");
+        label.textContent = glyph.text;
+        cell.append(label);
+      } else {
+        cell.textContent = text[index];
+      }
       line.append(cell);
-    });
+      index += glyph?.cells ?? 1;
+    }
     return line;
   });
   element("live-lines").replaceChildren(...rows);
