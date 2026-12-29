@@ -343,7 +343,10 @@ def program_p25(radio, config):
 
 def program_trunk(radio, config):
     system_name = config["name"]
-    if any(record[1].strip().casefold() == system_name.casefold() for _, record in radio.systems()):
+    systems = radio.systems()
+    if len(systems) >= 500:
+        raise ScannerError("The scanner is at the 500-system limit.")
+    if any(record[1].strip().casefold() == system_name.casefold() for _, record in systems):
         raise ScannerError(f"A system named {system_name!r} already exists")
 
     kind = config.get("type", "P25S")

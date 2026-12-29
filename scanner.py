@@ -468,8 +468,10 @@ class Scanner:
         for channels in groups.values():
             for channel in channels:
                 frequency(display_mhz(channel.frequency), self.model)
-        if any(fields[1].strip().casefold() == system_name.casefold()
-               for _, fields in self.systems()):
+        systems = self.systems()
+        if len(systems) >= 500:
+            raise ScannerError("The scanner is at the 500-system limit.")
+        if any(fields[1].strip().casefold() == system_name.casefold() for _, fields in systems):
             raise ScannerError(f"A system named {system_name!r} already exists")
         if quick_key is not None and (type(quick_key) is not int or not 0 <= quick_key <= 99):
             raise ValueError("Choose a system quick key from 0 to 99.")

@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.19.3</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.19.4</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -248,10 +248,14 @@
             <button type="button" id="mem-create-rr-choose" hidden>Choose or combine talkgroup categories</button>
             <p id="mem-create-rr-status" class="feedback" role="status"></p>
             <fieldset id="mem-create-rr-categories" hidden>
-              <legend>Choose talkgroup categories</legend>
-              <p>Select the categories you want in this system, or leave them unchecked to load only the sites.</p>
+              <legend>Choose sites and talkgroup categories</legend>
+              <details id="mem-create-rr-sites-picker" hidden>
+                <summary>Select sites</summary>
+                <div class="table-scroll rr-import-choices" id="mem-create-rr-site-choices" tabindex="0" aria-label="Sites to import"></div>
+              </details>
+              <p>Select the categories you want in this system. Talkgroups that exceed either limit can carry over after you write this system.</p>
               <div class="table-scroll" tabindex="0" aria-label="Talkgroup categories">
-                <div id="mem-create-rr-category-list"></div>
+                <div class="rr-import-choices" id="mem-create-rr-category-list"></div>
               </div>
               <label for="mem-create-rr-merge-group">Combine selected categories into one group (optional)</label>
               <input id="mem-create-rr-merge-group" maxlength="16" placeholder="Scanner group name">
@@ -302,11 +306,13 @@
                   <button type="button" data-add-entry="talkgroup">Add talkgroup</button>
                 </div>
               </details>
+              <p id="mem-create-talkgroup-capacity" role="status"></p>
             </fieldset>
           </fieldset>
           <div class="actions"><button class="primary" type="submit">Preview new system</button></div>
         </form>
         <p id="mem-create-status" class="feedback" role="status"></p>
+        <button type="button" id="mem-create-rr-next" hidden></button>
         <section class="preview" id="mem-create-preview" hidden aria-labelledby="mem-create-preview-title">
           <h3 id="mem-create-preview-title">Review new system</h3>
           <p id="mem-create-summary"></p>

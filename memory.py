@@ -1207,10 +1207,15 @@ def prepare_row(radio, selected, record, values):
     if "container" not in selected:
         raise ValueError("Choose the site or group first")
     system = selected["system"]
-    key, container, kind = get_item(containers(radio, system, record, selected["section"]),
-                                    selected["container"], "group or site")
+    available = list(containers(radio, system, record, selected["section"]))
+    key, container, kind = get_item(available, selected["container"], "group or site")
     rows = list(get_rows(radio, system, key, container, kind))
     previous = get_item(rows, selected["row"], "row") if "row" in selected else None
+    if previous is None and kind.endswith("talkgroup"):
+        total = len(rows) + sum(1 for other_key, data, other_kind in available if other_key != key
+                                for _ in get_rows(radio, system, other_key, data, other_kind))
+        if total >= 500:
+            raise ValueError("The system is at the 500-talkgroup limit.")
     hex_ids = is_hex(radio, selected, kind)
     system_type = record[0]
     edacs_afs = kind == "other_talkgroup" and system_type == "EDC" and (
