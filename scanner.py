@@ -21,8 +21,8 @@ MOBILE_ONLY_KEYS = {"priority": ("P", "P"), "weather": ("W", "P"),
                     "system-hold": ("H", "L"), "function-lock": ("F", "L")}
 MOBILE_KEYS = {"light": "V", "scroll-press": "F"}
 MOBILE_LCD_COLORS = {"BLUE", "RED", "MAGENTA", "GREEN", "CYAN", "YELLOW", "WHITE"}
-# Multi-cell symbols in Uniden's BCD996P2 small-font character table.
-MOBILE_LCD_GLYPHS = {
+# Small-font LCD symbols shared by the BCD325P2 and BCD996P2.
+LCD_GLYPHS = {
     "\x80": ("█", "Activity", False),
     "\x81": ("↑", "Scanning up", False),
     "\x82": ("↓", "Scanning down", False),
@@ -39,14 +39,16 @@ MOBILE_LCD_GLYPHS = {
     "\xcd\xce\xcf": ("REP", "Repeater reverse", False),
 }
 # Close Call crosses two small-font LCD rows. Each row carries a pair of tiles.
-MOBILE_CLOSE_CALL = {
+LCD_CLOSE_CALL = {
     "\x87\x88": "Close Call Priority",
     "\xb5\xb6": "Close Call Do Not Disturb",
     "\x89\x8a": "",
     "\xb7\xb8": "",
 }
-MOBILE_LCD_SYMBOLS = re.compile(
-    r"(?P<signal>[\xa6-\xad]{1,2})|" + "|".join(map(re.escape, MOBILE_LCD_GLYPHS | MOBILE_CLOSE_CALL))
+LCD_ACTIVITY = {"\xae": (True, False), "\xaf": (False, True),
+                "\xb0": (True, True), "\xb4": (False, False)}
+LCD_SYMBOLS = re.compile(
+    r"(?P<signal>[\xa6-\xad]{1,2})|" + "|".join(map(re.escape, LCD_GLYPHS | LCD_CLOSE_CALL | LCD_ACTIVITY))
 )
 SERIAL_INSTALL = "Install Python serial support with: sudo apt install python3-serial"
 LIVE_KEYS = {
@@ -338,26 +340,33 @@ class Scanner:
         for index, size in enumerate(form):
             raw, style = fields[2 * index:2 * index + 2]
             row = {"text": re.sub(r"[^ -~]", "·", raw), "style": style, "large": size == "1"}
-            if self.model == MOBILE_MODEL and size == "0":
+            if size == "0":
                 glyphs = []
-                for match in MOBILE_LCD_SYMBOLS.finditer(raw):
+                for match in LCD_SYMBOLS.finditer(raw):
                     glyph = {"start": match.start(), "cells": len(match[0])}
                     if match.lastgroup == "signal":
                         glyph["kind"] = "signal"
-                    elif match[0] in MOBILE_CLOSE_CALL:
-                        glyph.update(kind="close-call", label=MOBILE_CLOSE_CALL[match[0]],
+                    elif match[0] in LCD_ACTIVITY:
+                        glyph.update(kind="activity", bars=LCD_ACTIVITY[match[0]])
+                    elif match[0] in LCD_CLOSE_CALL:
+                        glyph.update(kind="close-call", label=LCD_CLOSE_CALL[match[0]],
                                      dnd=match[0] == "\xb5\xb6")
                     else:
-                        text, label, reverse = MOBILE_LCD_GLYPHS[match[0]]
+                        text, label, reverse = LCD_GLYPHS[match[0]]
                         glyph.update(text=text, label=label, reverse=reverse)
                     glyphs.append(glyph)
                 if glyphs:
                     row["glyphs"] = glyphs
             rows.append(row)
-        signal = fields[rows_end + 6]
+        signal_index = rows_end + 6
+        # The handheld protocol lists five fields before the signal level,
+        # while some STS replies include an extra field there.
+        if self.model == MODEL and fields[signal_index] in ("RED", "OFF"):
+            signal_index -= 1
+        signal = fields[signal_index]
         # Some STS replies omit the dimmer or return an empty slot.
-        color = fields[rows_end + 7] if len(fields) > rows_end + 7 else ""
-        dimmer = fields[rows_end + 8] if len(fields) > rows_end + 8 else ""
+        color = fields[signal_index + 1] if len(fields) > signal_index + 1 else ""
+        dimmer = fields[signal_index + 2] if len(fields) > signal_index + 2 else ""
         return {
             "rows": rows,
             "signal": int(signal) if signal in ("0", "1", "2", "3", "4", "5") else None,

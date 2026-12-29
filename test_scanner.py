@@ -80,7 +80,7 @@ class ScannerTests(unittest.TestCase):
                 self.assertEqual(display["signal"], 2)
                 self.assertIs(display["backlight_on"], lit)
 
-    def test_mobile_display_keeps_priority_indicators_in_their_lcd_cells(self):
+    def test_display_keeps_priority_indicators_in_their_lcd_cells(self):
         def status(top_row):
             rows = [top_row, "County, Dispatch", "\x8c  \xa3\xa4\xa5", "S0:1"]
             cells = ",".join(f"{row:<16}," for row in rows)
@@ -105,7 +105,25 @@ class ScannerTests(unittest.TestCase):
                           for glyph in on_frame["rows"][2]["glyphs"]],
                          [(0, "P", True), (3, "ATT", False)])
         handheld = self.radio([("STS", priority_on)])
-        self.assertNotIn("glyphs", handheld.live_display()["rows"][0])
+        self.assertEqual(handheld.live_display()["rows"][0], on_frame["rows"][0])
+
+    def test_display_reads_idle_and_active_trunking_bars_on_both_models(self):
+        for model, tail in (("BCD996P2", "0,0,2,BLUE,2"), ("BCD325P2", "0,2,RED,2"),
+                            ("BCD325P2", "0,0,2,RED,2")):
+            with self.subTest(model=model, tail=tail):
+                rows = ["\xa7", "Site 2-1", "Talkgroup", "\xb4\xae\xaf\xb0", "S0:1", "GRP"]
+                cells = ",".join(f"{row:<16}," for row in rows)
+                status = f"STS,011000,{cells},1,0,0,0,{tail}".encode("latin-1")
+                radio = self.radio([("STS", status)])
+                radio.model = model
+                frame = radio.live_display()
+                glyphs = frame["rows"][3]["glyphs"]
+                self.assertEqual([(glyph["start"], glyph["kind"], glyph["bars"]) for glyph in glyphs], [
+                    (0, "activity", (False, False)), (1, "activity", (True, False)),
+                    (2, "activity", (False, True)), (3, "activity", (True, True)),
+                ])
+                self.assertEqual(frame["signal"], 2)
+                self.assertTrue(frame["backlight_on"])
 
     def test_mobile_display_reads_close_call_icon_independently_of_led(self):
         def status(top_tiles, bottom_tiles, led):

@@ -159,10 +159,11 @@ function renderSignal(level, indicator = liveSignal) {
 function renderDisplay(display) {
   liveScreen.classList.toggle("scanner-lcd-lit", display.backlight_on === true);
   liveScreen.dataset.lightColor = display.backlight_on ? display.backlight_color ?? "" : "";
-  renderSignal(display.connection?.model === "BCD996P2" ? null : display.signal);
   const fingerprint = JSON.stringify(display);
   if (lastDisplay === fingerprint) return;
   lastDisplay = fingerprint;
+  const inlineSignal = display.rows.some(row => row.glyphs?.some(glyph => glyph.kind === "signal"));
+  renderSignal(inlineSignal || display.connection?.model === "BCD996P2" ? null : display.signal);
 
   const rows = display.rows.map(row => {
     const line = document.createElement("div");
@@ -188,6 +189,16 @@ function renderDisplay(display) {
           signal.classList.add("scanner-signal-inline");
           renderSignal(display.signal, signal);
           cell.append(signal);
+        } else if (glyph.kind === "activity") {
+          const activity = document.createElement("span");
+          activity.className = "scanner-trunking-activity";
+          activity.setAttribute("aria-hidden", "true");
+          for (const active of glyph.bars) {
+            const bar = document.createElement("span");
+            bar.classList.toggle("activity-active", active);
+            activity.append(bar);
+          }
+          cell.append(activity);
         } else if (glyph.kind === "close-call") {
           if (glyph.label) {
             const icon = document.createElement("span");
@@ -215,7 +226,6 @@ function renderDisplay(display) {
   element("live-lines").replaceChildren(...rows);
   const indicators = element("live-indicators");
   indicators.textContent = [
-    display.receiving && "Receiving",
     display.battery_low && "Low battery",
     display.close_call && "Close Call LED",
     display.weather_alert && (display.weather_alert === "1" ? "Weather alert" : `Weather alert ${display.weather_alert}`),
