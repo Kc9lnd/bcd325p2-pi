@@ -1780,6 +1780,7 @@ function memSyncCreateType() {
   element("mem-create-rr-channel-source").hidden = !conventional;
   element("mem-create-rr-site-source").hidden = conventional;
   element("mem-create-rr-talk-source").hidden = conventional || scat;
+  element("mem-create-rr-choose").hidden = conventional || scat;
   element("mem-create-csv").hidden = !conventional;
   element("mem-create-json").hidden = type !== "P25S";
   const hint = element("mem-create-rr-site-hint");
@@ -2021,25 +2022,36 @@ const memReferenceCategories = element("mem-create-rr-categories");
 const memReferenceCategoryList = element("mem-create-rr-category-list");
 const memReferenceCategoryCount = element("mem-create-rr-category-count");
 const memReferenceCategoryApply = element("mem-create-rr-apply-categories");
+const memReferenceMergeGroup = element("mem-create-rr-merge-group");
 let memPendingReference = null;
 
 function clearMemReferenceCategories() {
   memPendingReference = null;
   memReferenceCategories.hidden = true;
   memReferenceCategoryList.replaceChildren();
+  memReferenceMergeGroup.value = "";
+  memReferenceCategoryApply.disabled = true;
 }
 
 function chosenReferenceTalkgroups() {
   const categories = new Set([...memReferenceCategoryList.querySelectorAll("input:checked")]
     .map(input => input.value));
-  return memPendingReference.talkgroups.talkgroups.filter(item => categories.has(item.category));
+  const groupName = memReferenceMergeGroup.value.trim();
+  return memPendingReference.talkgroups.talkgroups
+    .filter(item => categories.has(item.category))
+    .map(item => groupName ? {...item, group_name: groupName} : item);
 }
 
 function updateMemReferenceCategoryCount() {
+  if (!memPendingReference) return;
   const selection = memReferenceTalkSelection(chosenReferenceTalkgroups());
+  const groupName = memReferenceMergeGroup.value.trim();
+  const invalidName = selection.talkgroups.length > 0 && groupName &&
+    (!/^[ -~]{1,16}$/.test(groupName) || groupName.includes(","));
   memReferenceCategoryCount.textContent =
-    `${selection.total} of 500 talkgroups · ${selection.groups} of 20 groups in the editor after loading.`;
-  memReferenceCategoryApply.disabled = !memTalkgroupsFit(selection) ||
+    `${selection.total} of 500 talkgroups · ${selection.groups} of 20 groups in the editor after loading.` +
+    (invalidName ? " Use up to 16 letters, numbers, or printable symbols without commas." : "");
+  memReferenceCategoryApply.disabled = invalidName || !memTalkgroupsFit(selection) ||
     (!selection.talkgroups.length && !memPendingReference.sites);
 }
 
@@ -2057,12 +2069,16 @@ function showMemReferenceCategories(data, type, selection) {
   }
   memReferenceCategories.hidden = false;
   updateMemReferenceCategoryCount();
-  showStatus(memReferenceStatus, `The export exceeds the scanner’s per-system limits. Choose categories below.`);
+  showStatus(memReferenceStatus, memTalkgroupsFit(selection) ? "" :
+    "The export exceeds the scanner’s per-system limits. Choose or combine categories below.");
 }
 
 memReferenceCategoryList.addEventListener("change", updateMemReferenceCategoryCount);
+memCreateForm.addEventListener("input", updateMemReferenceCategoryCount);
 memReferenceCategoryApply.addEventListener("click", () => {
   if (operationActive || !memPendingReference) return;
+  updateMemReferenceCategoryCount();
+  if (memReferenceCategoryApply.disabled) return;
   try {
     const {type, sites, talkgroups} = memPendingReference;
     const selected = chosenReferenceTalkgroups();
@@ -2079,12 +2095,16 @@ for (const id of ["mem-create-type", "mem-create-rr-sites-file", "mem-create-rr-
   element(id).addEventListener("input", clearMemReferenceCategories);
 }
 
-element("mem-create-rr-load").addEventListener("click", () => {
+function loadMemReference(chooseCategories) {
   if (operationActive) return;
   const type = memCreateType.value;
   clearMemReferenceCategories();
   const kinds = type === "conventional" ? ["channels"] : type === "EDS" ? ["sites"] : ["sites", "talkgroups"];
   const sources = kinds.map(kind => [kind, memReferenceSource(kind)]).filter(([, source]) => source);
+  if (chooseCategories && !sources.some(([kind]) => kind === "talkgroups")) {
+    showStatus(memReferenceStatus, "Open a talkgroups CSV or paste the talkgroups table first.", true);
+    return;
+  }
   if (!sources.length) {
     showStatus(memReferenceStatus, "Open a CSV or paste a RadioReference table with its headers.", true);
     return;
@@ -2104,7 +2124,7 @@ element("mem-create-rr-load").addEventListener("click", () => {
     }
     if (data.talkgroups) {
       const selection = memReferenceTalkSelection(data.talkgroups.talkgroups);
-      if (!memTalkgroupsFit(selection)) {
+      if (selection.talkgroups.length && (chooseCategories || !memTalkgroupsFit(selection))) {
         showMemReferenceCategories(data, type, selection);
         return;
       }
@@ -2114,7 +2134,10 @@ element("mem-create-rr-load").addEventListener("click", () => {
     memClearCreatePreview();
     showStatus(memReferenceStatus, summary.join(" "));
   });
-});
+}
+
+element("mem-create-rr-load").addEventListener("click", () => loadMemReference(false));
+element("mem-create-rr-choose").addEventListener("click", () => loadMemReference(true));
 
 memCreateForm.addEventListener("submit", event => {
   event.preventDefault();
