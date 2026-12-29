@@ -21,7 +21,7 @@ Conventional CSV import, Fire Tone-Out, and backup/restore accept the BCD996P2â€
 
 ### BCD996P2 hardware test
 
-With Programmer v0.19.4, the RadioReference CSV import loaded the talkgroups that fit and saved the remaining talkgroups in a second system. The on-screen scanner controls also worked during the test.
+With Programmer v0.19.4, the RadioReference CSV import loaded the talkgroups that fit and saved the remaining talkgroups in a second system. The on-screen scanner controls also worked during the test. A separate copy test passed on Ubuntu. Sites were copied into a new system first, then talkgroups were copied into that same system.
 
 A full backup was restored to the scanner and exported again. The before-and-after backups matched field for field across **19 systems**, **74 sites**, **557 site frequencies**, **588 conventional channels**, and **2,739 talkgroups**. Quick-key states, all 93 scanner settings and startup fields, all 10 Fire Tone-Out slots, weather settings, and all five SAME groups also matched. The export timestamp and its two checksums were the only differences.
 
