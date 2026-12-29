@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.20.7</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.20.8</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -42,6 +42,11 @@
               </span>
             </div>
           </div>
+          <details class="live-adjustment">
+            <summary id="live-cch-title">Control-channel data</summary>
+            <p>Shows up to 100 recent messages read during live refresh. Set C-CH Output to Extend on the port used by the programmer.</p>
+            <pre id="live-cch-lines" class="live-cch-lines" tabindex="0" aria-labelledby="live-cch-title">Waiting for control-channel messages…</pre>
+          </details>
           <section class="live-adjustment" aria-labelledby="enabled-quick-keys-title">
             <h3 id="enabled-quick-keys-title">Enabled system / site quick keys</h3>
             <ul id="enabled-quick-keys-list" aria-live="polite" hidden></ul>

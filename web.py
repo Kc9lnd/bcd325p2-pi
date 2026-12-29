@@ -72,15 +72,23 @@ class Radio:
         try:
             device = self.device or find_scanner_port()
             with connect(device, self.baud) as scanner:
-                firmware = scanner.identify()
-                if action in ("identify", "live-display"):
-                    info = {"model": scanner.model, "firmware": firmware, "port": device, "baud": self.baud}
-                    if action == "identify":
-                        return info
+                if action == "live-display":
+                    scanner.control_channel_messages.clear()
+                    result = {}
                     try:
-                        return {**scanner.live_display(), "connection": info}
+                        firmware = scanner.identify()
+                        result["connection"] = {"model": scanner.model, "firmware": firmware,
+                                                "port": device, "baud": self.baud}
+                        result.update(scanner.live_display())
                     except (ScannerError, OSError) as error:
-                        return {"connection": info, "display_error": str(error)}
+                        if not result and not scanner.control_channel_messages:
+                            raise
+                        result["display_error"] = str(error)
+                    result["control_channel_messages"] = list(scanner.control_channel_messages)
+                    return result
+                firmware = scanner.identify()
+                if action == "identify":
+                    return {"model": scanner.model, "firmware": firmware, "port": device, "baud": self.baud}
                 if action == "live-key":
                     scanner.press_live_key(system)
                     return {"sent": system}

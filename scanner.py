@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Program a Uniden BCD325P2 or BCD996P2 over USB."""
 import argparse
+from collections import deque
 from contextlib import contextmanager
 import csv
 from dataclasses import dataclass, field
@@ -285,6 +286,7 @@ class Scanner:
         self.model = MODEL
         self.synchronized = True
         self.scan_resumed = None
+        self.control_channel_messages = deque(maxlen=100)
 
     def ask(self, command, *args, minimum=1):
         request = ",".join([command, *map(str, args)]).encode("ascii") + b"\r"
@@ -300,6 +302,7 @@ class Scanner:
                 if not reply.endswith(b"\r") or not reply.startswith(CONTROL_CHANNEL_PREFIXES):
                     break
                 saw_control_channel = True
+                self.control_channel_messages.append(reply[:-1].decode("ascii", errors="replace"))
                 if monotonic() >= deadline:
                     break
                 reply = self.port.read_until(b"\r", size=4096)

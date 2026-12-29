@@ -122,6 +122,7 @@ const liveInterval = 200;
 const liveRetryDelay = 4000;
 let liveTimer;
 let lastDisplay = "";
+let controlChannelMessages = [];
 
 function showConnection(scanner) {
   const mobile = scanner.model === "BCD996P2";
@@ -254,7 +255,14 @@ function refreshDisplay() {
     try {
       const display = await (await request("live-display")).json();
       if (liveEnabled.checked && !document.hidden) {
-        showConnection(display.connection);
+        if (display.connection) showConnection(display.connection);
+        if (display.control_channel_messages?.length) {
+          controlChannelMessages = controlChannelMessages.concat(display.control_channel_messages).slice(-100);
+          const output = element("live-cch-lines");
+          const follow = output.scrollHeight - output.clientHeight - output.scrollTop <= 2;
+          output.textContent = controlChannelMessages.join("\n");
+          if (follow) output.scrollTop = output.scrollHeight;
+        }
         if (display.display_error) {
           retry = true;
           showDisplayError(display.display_error);

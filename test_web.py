@@ -398,6 +398,25 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.call("/api/site-quick-key", {"key": 10, "enabled": True})[0], 200)
         self.radio.run.assert_called_once_with("site-quick-key", 10, True)
 
+    def test_live_display_returns_control_channel_messages_with_or_without_lcd_data(self):
+        message = b"MOT,15C,0,D110,Channel grant\r"
+        display = b"STS,0000,SCAN,,System,,Group,,Channel,,1,0,0,0,0,0,4,BLUE,2\r"
+        port = SerialScript([
+            ("MDL", [message, b"MDL,BCD996P2\r"]), ("VER", "VER,Version 1.00.00"),
+            ("STS", [message, display]), ("MDL", [message]),
+        ])
+        radio = Radio("/dev/ttyACM0", 115200)
+        with patch("web.connect") as connect:
+            connect.return_value.__enter__.return_value = Scanner(port)
+            result = radio.run("live-display")
+            self.assertEqual(result["signal"], 4)
+            self.assertEqual(result["control_channel_messages"], [message[:-1].decode()] * 2)
+            result = radio.run("live-display")
+            self.assertIn("without a scanner reply", result["display_error"])
+            self.assertEqual(result["control_channel_messages"], [message[:-1].decode()])
+            self.assertNotIn("connection", result)
+        self.assertFalse(port.exchanges)
+
     def test_display_error_still_reports_identified_usb_device(self):
         port = SerialScript([
             ("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07"),

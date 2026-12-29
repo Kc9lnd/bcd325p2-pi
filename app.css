@@ -305,6 +305,16 @@ button.danger { border-color: #b56a67; color: #ffd0c8; }
 .scanner-signal-inline > :nth-child(3) { height: 0.4rem; }
 .scanner-signal-inline > :nth-child(4) { height: 0.5rem; }
 .scanner-signal-inline > :nth-child(5) { height: 0.6rem; }
+.live-cch-lines {
+  max-height: 14rem;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .live-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .live-keys button { padding-inline: 8px; }
 .live-keys .live-select { grid-column: 1 / -1; }
