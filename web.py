@@ -76,6 +76,10 @@ class Radio:
                 if action in ("identify", "live-display"):
                     info = {"model": scanner.model, "firmware": firmware, "port": device, "baud": self.baud}
                     if action == "identify":
+                        try:
+                            info["serial_number"] = scanner.displayed_serial_number()
+                        except (ScannerError, OSError):
+                            info["serial_number"] = None
                         return info
                     try:
                         return {**scanner.live_display(), "connection": info}

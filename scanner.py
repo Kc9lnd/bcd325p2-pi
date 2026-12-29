@@ -325,6 +325,13 @@ class Scanner:
         self.model = model[0]
         return self.ask("VER")[0]
 
+    def displayed_serial_number(self):
+        for row in self.live_display()["rows"]:
+            match = re.fullmatch(r"\s*SN\s*([0-9]{14})\s*", row["text"])
+            if match:
+                return match[1]
+        return None
+
     def live_display(self):
         form, *fields = self.ask("STS")
         if not re.fullmatch(r"[01]{4,8}", form):

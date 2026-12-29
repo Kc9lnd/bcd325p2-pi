@@ -364,10 +364,16 @@ refreshDisplay();
 
 element("identify").addEventListener("click", () => {
   const status = element("connection-status");
+  const serial = element("connection-serial");
+  serial.hidden = true;
   element("connection-device").hidden = true;
   run(status, "Checking USB connection…", async () => {
     const scanner = await (await request("identify")).json();
     showConnection(scanner);
+    serial.textContent = scanner.serial_number
+      ? `Electronic serial number (ESN) ${scanner.serial_number}`
+      : "To read the electronic serial number, open Settings → See Scanner Information → Firmware Version on the scanner, then check again.";
+    serial.hidden = false;
   });
 });
 

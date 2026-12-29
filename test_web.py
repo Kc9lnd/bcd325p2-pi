@@ -413,6 +413,23 @@ class WebTests(unittest.TestCase):
                 radio.run("identify")
         self.assertFalse(port.exchanges)
 
+    def test_check_scanner_reads_the_esn_from_the_firmware_screen(self):
+        for model in ("BCD325P2", "BCD996P2"):
+            for screen, expected in (("SN37800000001234", "37800000001234"),
+                                     ("ID SEARCH", None), (None, None)):
+                with self.subTest(model=model, screen=screen):
+                    rows = ["Version 1.11.07", "", screen or "", ""]
+                    cells = ",".join(f"{row:<16}," for row in rows)
+                    frame = f"STS,1111,{cells},0,0,0,0,0,0,0,OFF,0" if screen else "STS,NG"
+                    port = SerialScript([("MDL", f"MDL,{model}"),
+                                         ("VER", "VER,Version 1.11.07"), ("STS", frame)])
+                    with patch("web.connect") as connect:
+                        connect.return_value.__enter__.return_value = Scanner(port)
+                        result = Radio("/dev/ttyACM0", 115200).run("identify")
+                    self.assertEqual(result["model"], model)
+                    self.assertEqual(result["serial_number"], expected)
+                    self.assertFalse(port.exchanges)
+
     def test_usb_detection_uses_metadata_and_prefers_stable_alias(self):
         def device(path, model):
             return SimpleNamespace(device=str(path), product=model,
