@@ -1938,6 +1938,25 @@ function memReferenceFrequencies(type, site) {
   }).join("\n");
 }
 
+function memReferenceTalkSelection(items) {
+  const talkRows = [...memCreateLists.talkgroup.children];
+  const groups = new Set(talkRows.map(row => memTalkgroupGroup(row).toLowerCase()));
+  const ids = new Set(talkRows.map(row => row.elements.namedItem("id").value.trim()));
+  const talkgroups = [];
+  for (const item of items) {
+    const id = String(item.id);
+    if (item.encrypted || ids.has(id)) continue;
+    ids.add(id);
+    groups.add(item.group_name.toLowerCase());
+    talkgroups.push(item);
+  }
+  return {talkgroups, total: talkRows.length + talkgroups.length, groups: groups.size};
+}
+
+function memTalkgroupsFit({total, groups}) {
+  return total <= 500 && groups <= 20;
+}
+
 function memLoadReferenceTrunk(type, siteData, talkData) {
   const siteRows = [...memCreateLists.site.children].filter(row => !row.disabled);
   const placeholder = memCreatePlaceholder("site");
@@ -1949,20 +1968,11 @@ function memLoadReferenceTrunk(type, siteData, talkData) {
   if (siteRows.length - Number(!!placeholder) + sites.length > 256) {
     throw new Error("A trunked system supports up to 256 sites. Load a smaller selection.");
   }
-  const talkRows = [...memCreateLists.talkgroup.children];
-  const groups = new Set(talkRows.map(row => memTalkgroupGroup(row).toLowerCase()));
-  const ids = new Set(talkRows.map(row => row.elements.namedItem("id").value.trim()));
-  const talkgroups = [];
-  for (const item of talkData?.talkgroups ?? []) {
-    const id = String(item.id);
-    if (item.encrypted || ids.has(id)) continue;
-    ids.add(id);
-    groups.add(item.group_name.toLowerCase());
-    talkgroups.push(item);
+  const selection = memReferenceTalkSelection(talkData?.talkgroups ?? []);
+  if (!memTalkgroupsFit(selection)) {
+    throw new Error("A trunked system supports up to 500 talkgroups in 20 groups.");
   }
-  if (talkRows.length + talkgroups.length > 500 || groups.size > 20) {
-    throw new Error("A trunked system supports up to 500 talkgroups in 20 groups. Load selected categories or rows.");
-  }
+  const {talkgroups} = selection;
   const siteBatch = document.createDocumentFragment();
   for (const site of sites) {
     const row = memAddCreateEntry("site", siteBatch);
@@ -2007,9 +2017,72 @@ function memLoadReferenceTrunk(type, siteData, talkData) {
   return summary;
 }
 
+const memReferenceCategories = element("mem-create-rr-categories");
+const memReferenceCategoryList = element("mem-create-rr-category-list");
+const memReferenceCategoryCount = element("mem-create-rr-category-count");
+const memReferenceCategoryApply = element("mem-create-rr-apply-categories");
+let memPendingReference = null;
+
+function clearMemReferenceCategories() {
+  memPendingReference = null;
+  memReferenceCategories.hidden = true;
+  memReferenceCategoryList.replaceChildren();
+}
+
+function chosenReferenceTalkgroups() {
+  const categories = new Set([...memReferenceCategoryList.querySelectorAll("input:checked")]
+    .map(input => input.value));
+  return memPendingReference.talkgroups.talkgroups.filter(item => categories.has(item.category));
+}
+
+function updateMemReferenceCategoryCount() {
+  const selection = memReferenceTalkSelection(chosenReferenceTalkgroups());
+  memReferenceCategoryCount.textContent =
+    `${selection.total} of 500 talkgroups · ${selection.groups} of 20 groups in the editor after loading.`;
+  memReferenceCategoryApply.disabled = !memTalkgroupsFit(selection) ||
+    (!selection.talkgroups.length && !memPendingReference.sites);
+}
+
+function showMemReferenceCategories(data, type, selection) {
+  memPendingReference = {...data, type};
+  const counts = new Map();
+  for (const {category} of selection.talkgroups) counts.set(category, (counts.get(category) ?? 0) + 1);
+  for (const [category, count] of [...counts].sort(([a], [b]) => a.localeCompare(b))) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = category;
+    label.append(input, ` ${category} (${count})`);
+    memReferenceCategoryList.append(label);
+  }
+  memReferenceCategories.hidden = false;
+  updateMemReferenceCategoryCount();
+  showStatus(memReferenceStatus, `The export exceeds the scanner’s per-system limits. Choose categories below.`);
+}
+
+memReferenceCategoryList.addEventListener("change", updateMemReferenceCategoryCount);
+memReferenceCategoryApply.addEventListener("click", () => {
+  if (operationActive || !memPendingReference) return;
+  try {
+    const {type, sites, talkgroups} = memPendingReference;
+    const selected = chosenReferenceTalkgroups();
+    const summary = memLoadReferenceTrunk(type, sites, {...talkgroups, talkgroups: selected});
+    clearMemReferenceCategories();
+    memClearCreatePreview();
+    showStatus(memReferenceStatus, summary.join(" "));
+  } catch (error) {
+    showStatus(memReferenceStatus, error.message, true);
+  }
+});
+for (const id of ["mem-create-type", "mem-create-rr-sites-file", "mem-create-rr-sites",
+                  "mem-create-rr-talkgroups-file", "mem-create-rr-talkgroups"]) {
+  element(id).addEventListener("input", clearMemReferenceCategories);
+}
+
 element("mem-create-rr-load").addEventListener("click", () => {
   if (operationActive) return;
   const type = memCreateType.value;
+  clearMemReferenceCategories();
   const kinds = type === "conventional" ? ["channels"] : type === "EDS" ? ["sites"] : ["sites", "talkgroups"];
   const sources = kinds.map(kind => [kind, memReferenceSource(kind)]).filter(([, source]) => source);
   if (!sources.length) {
@@ -2017,7 +2090,7 @@ element("mem-create-rr-load").addEventListener("click", () => {
     return;
   }
   const [siteFile, talkFile] = ["sites", "talkgroups"].map(kind =>
-    sources.find(([sourceKind]) => sourceKind === kind)?.[1].file?.name.match(/^trs_(?:sites|tg)_(\d+)\.csv$/i)?.[1]);
+    sources.find(([sourceKind]) => sourceKind === kind)?.[1].file?.name.match(/^trs_(?:sites|tg)_(\d+)\.csv(?: \d+)?(?:\.xls)?$/i)?.[1]);
   if (siteFile && talkFile && siteFile !== talkFile) {
     showStatus(memReferenceStatus, "The CSV filenames identify different RadioReference systems.", true);
     return;
@@ -2028,6 +2101,13 @@ element("mem-create-rr-load").addEventListener("click", () => {
       [kind, await memReadReference(kind, source, type)])));
     if (revision !== memCreateRevision || memCreateType.value !== type) {
       throw new Error("The form changed while the tables were loading. Load the tables again.");
+    }
+    if (data.talkgroups) {
+      const selection = memReferenceTalkSelection(data.talkgroups.talkgroups);
+      if (!memTalkgroupsFit(selection)) {
+        showMemReferenceCategories(data, type, selection);
+        return;
+      }
     }
     const summary = type === "conventional" ? memLoadReferenceChannels(data.channels) :
       memLoadReferenceTrunk(type, data.sites, data.talkgroups);

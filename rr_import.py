@@ -38,19 +38,50 @@ def unique_scanner_label(text, fallback, labels):
     return name
 
 
-def text_rows(text):
+# RadioReference can export bare quotes inside a talkgroup description.
+QUOTED_CELL = r'"(?:[^"]|"")*"'
+TALKGROUP_EXPORT_ROW = re.compile(
+    rf'(\d+,[0-9a-fA-F]+,{QUOTED_CELL},{QUOTED_CELL},)"(.*)"(,{QUOTED_CELL},{QUOTED_CELL})'
+)
+TALKGROUP_EXPORT_HEADER = ["decimal", "hex", "alpha tag", "mode", "description", "tag", "category"]
+
+
+def repair_description(line):
+    match = TALKGROUP_EXPORT_ROW.fullmatch(line)
+    if not match:
+        return None
+    start, description, end = match.groups()
+    description = re.sub(r'"{1,2}', '""', description)
+    return next(csv.reader([f'{start}"{description}"{end}'], strict=True))
+
+
+def text_rows(text, *, repair_talkgroups=False):
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Choose a CSV or paste a RadioReference table first.")
-    lines = text.removeprefix("\ufeff").splitlines()
+    source = io.StringIO(text.removeprefix("\ufeff"), newline="")
+    lines = source.readlines()
+    source.seek(0)
     # Safari and spreadsheet apps copy tables as tabs; exported files use commas.
     tabs = any("\t" in line for line in lines[:20])
-    reader = csv.reader(io.StringIO(text.removeprefix("\ufeff"), newline=""),
-                        delimiter="\t" if tabs else ",", strict=True)
-    for row in reader:
+    reader = csv.reader(source, delimiter="\t" if tabs else ",", strict=True)
+    export = False
+    while True:
+        start = reader.line_num
+        try:
+            row = next(reader)
+        except StopIteration:
+            break
+        except csv.Error as error:
+            row = (repair_description(lines[start].rstrip("\r\n")) if export and reader.line_num == start + 1
+                   and start < len(lines) else None)
+            if row is None:
+                raise ValueError(f"CSV row {start + 1}: {error}. Check the field quotes.") from error
         if reader.line_num > MAX_SOURCE_ROWS:
             raise ValueError("This table is too large. Copy a smaller selection.")
         values = [value.strip() for value in row]
         if any(values):
+            if repair_talkgroups and not tabs and [key(value) for value in values] == TALKGROUP_EXPORT_HEADER:
+                export = True
             yield reader.line_num, values
 
 
@@ -255,7 +286,7 @@ def parse_talkgroups(text, kind=None):
     skipped = []
     group_names = {}
     group_labels = set()
-    for line, row in text_rows(text):
+    for line, row in text_rows(text, repair_talkgroups=True):
         keys = [key(value) for value in row]
         id_column = column(keys, ("decimal", "dec", "talkgroup id", "tgid"))
         if kind in {"LTR", "EDC"} and id_column is None:

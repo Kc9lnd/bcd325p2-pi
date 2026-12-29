@@ -31,6 +31,20 @@ def trunk(group="0"):
 
 
 class RadioReferenceTests(unittest.TestCase):
+    def test_repairs_bare_quotes_in_radioreference_talkgroup_descriptions(self):
+        source = ('Decimal,Hex,Alpha Tag,Mode,Description,Tag,Category\r\n'
+                  '31203,79e3,"Leawood Police 3","DE","Police 3 "Secure channel"","Law Tac","Leawood"\r\n'
+                  '31204,79e4,"Local Fire","D","Dispatch, East","Fire Dispatch","Local Fire"\r\n')
+        encrypted, clear = parse_talkgroups(source, "P25S")["talkgroups"]
+        self.assertEqual(encrypted["description"], 'Police 3 "Secure channel"')
+        self.assertTrue(encrypted["encrypted"])
+        self.assertEqual(encrypted["category"], "Leawood")
+        self.assertEqual(clear["description"], "Dispatch, East")
+
+    def test_reports_csv_row_for_broken_records_outside_talkgroup_export(self):
+        with self.assertRaisesRegex(ValueError, "CSV row 2"):
+            parse_talkgroups('DEC,Alpha Tag\n123,"Local "Fire""\n', "P25S")
+
     def test_reads_trailing_site_frequency_columns_and_control_suffixes(self):
         data = parse_sites('RFSS,Site,NAC,Description,County,Frequency\n'
                            '1,3,222,"North Campus, East District",Example,851.0125c,851.00625,852.0000a\n'
