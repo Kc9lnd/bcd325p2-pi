@@ -85,7 +85,9 @@ async function request(action, data = {}) {
   }
   if (!response.ok) {
     const result = await response.json();
-    throw new Error(result.error);
+    const error = new Error(result.error);
+    error.status = response.status;
+    throw error;
   }
   const scanResumed = response.headers.get("X-Scanner-Scan-Resumed");
   if (scanResumed !== null || action === "live-key" && data.key === "scan") {
@@ -120,6 +122,7 @@ const liveSignal = element("live-signal");
 const liveScreen = element("live-screen");
 const liveInterval = 200;
 const liveRetryDelay = 4000;
+const liveBusyRetryDelay = 350;
 let liveTimer;
 let lastDisplay = "";
 let lastDisplayAt = -Infinity;
@@ -277,8 +280,16 @@ function refreshDisplay() {
         }
       }
     } catch (error) {
-      retryDelay = liveRetryDelay;
-      if (liveEnabled.checked && !document.hidden) showDisplayError(error.message);
+      const busy = error.status === 409;
+      retryDelay = busy ? liveBusyRetryDelay : liveRetryDelay;
+      if (liveEnabled.checked && !document.hidden) {
+        if (!busy) {
+          showDisplayError(error.message);
+        } else if (performance.now() - lastDisplayAt >= 2500) {
+          const waiting = "Waiting for the scanner to finish its current operation…";
+          if (liveStatus.textContent !== waiting) showStatus(liveStatus, waiting);
+        }
+      }
     } finally {
       liveRead = null;
       if (liveEnabled.checked && !document.hidden && !operationActive) {
