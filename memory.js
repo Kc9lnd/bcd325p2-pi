@@ -1377,7 +1377,7 @@ function memRequestPreview(operation) {
     if (revision !== memRevision) return;
     const rows = document.createDocumentFragment();
     const overview = ["delete-channels", "delete-sites", "delete-talkgroups"].includes(plan.action);
-    const section = plan.action.removeprefix("delete-");
+    const section = plan.action.replace(/^delete-/, "");
     const systems = plan.action === "delete-systems";
     const batch = overview || systems || plan.action === "delete-frequencies";
     const deletion = batch || plan.action === "delete";
@@ -1494,7 +1494,7 @@ memApply.addEventListener("click", async () => {
   if (plan.action === "delete" &&
       !window.confirm(`Permanently delete ${plan.kind} “${plan.title}” (index ${plan.index})?`)) return;
   const overview = ["delete-channels", "delete-sites", "delete-talkgroups"].includes(plan.action);
-  const section = plan.action.removeprefix("delete-");
+  const section = plan.action.replace(/^delete-/, "");
   const systems = plan.action === "delete-systems";
   if (systems && !window.confirm(`Permanently delete ${plan.rows.length} selected system(s) and their contents?`)) return;
   const batch = overview || plan.action === "delete-frequencies";
