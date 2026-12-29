@@ -58,7 +58,11 @@ API_PATHS = PROFILE_UPLOADS | SECTION_BACKUP_PATHS | {"/api/full-backup-export",
 
 
 class Busy(ScannerError):
-    pass
+    reason = "request_in_progress"
+
+
+class UsbPortBusy(Busy):
+    reason = "usb_port_in_use"
 
 
 class Radio:
@@ -141,8 +145,8 @@ class Radio:
                 return {**result, "_scan_resumed": scanner.scan_resumed}
         except OSError as error:
             if error.errno in (errno.EAGAIN, errno.EBUSY):
-                raise Busy("The USB port is busy. Close the other scanner app or pause the "
-                           "MBNet collector, then try again.") from error
+                raise UsbPortBusy("The USB port is in use. Close any other scanner app or pause the "
+                                  "MBNet collector if it is using this scanner.") from error
             raise
         finally:
             self.lock.release()
@@ -344,7 +348,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, csv.Error, RecursionError) as error:
             self.respond_json(400, {"error": str(error)})
         except Busy as error:
-            self.respond_json(409, {"error": str(error)})
+            self.respond_json(409, {"error": str(error), "busy_reason": error.reason})
         except (ScannerError, OSError) as error:
             message = str(error)
             if self.path in {"/api/program", "/api/p25-program", "/api/trunk-program"}:

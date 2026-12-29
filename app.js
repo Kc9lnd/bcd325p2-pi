@@ -87,6 +87,7 @@ async function request(action, data = {}) {
     const result = await response.json();
     const error = new Error(result.error);
     error.status = response.status;
+    error.busyReason = result.busy_reason;
     throw error;
   }
   const scanResumed = response.headers.get("X-Scanner-Scan-Resumed");
@@ -281,12 +282,13 @@ function refreshDisplay() {
       }
     } catch (error) {
       const busy = error.status === 409;
-      retryDelay = busy ? liveBusyRetryDelay : liveRetryDelay;
+      const portInUse = error.busyReason === "usb_port_in_use";
+      retryDelay = busy && !portInUse ? liveBusyRetryDelay : liveRetryDelay;
       if (liveEnabled.checked && !document.hidden) {
-        if (!busy) {
+        if (!busy || portInUse) {
           showDisplayError(error.message);
         } else if (performance.now() - lastDisplayAt >= 2500) {
-          const waiting = "Waiting for the scanner to finish its current operation…";
+          const waiting = "Waiting for another programmer request to finish…";
           if (liveStatus.textContent !== waiting) showStatus(liveStatus, waiting);
         }
       }

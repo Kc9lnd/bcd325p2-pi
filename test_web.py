@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 from test_scanner import SerialScript
 from scanner import Scanner, ScannerError, find_scanner_port
-from web import Busy, MAX_REQUEST, Radio, Server, open_browser
+from web import Busy, MAX_REQUEST, Radio, Server, UsbPortBusy, open_browser
 
 
 class BrowserLaunchTests(unittest.TestCase):
@@ -483,7 +483,7 @@ class WebTests(unittest.TestCase):
                 self.assertEqual(radio.run("identify")["port"], "/dev/ttyACM7")
                 self.assertEqual(detect.call_count, 2)
                 connect.side_effect = OSError(errno.EAGAIN, "USB lock")
-                with self.assertRaisesRegex(Busy, "USB port is busy"):
+                with self.assertRaisesRegex(UsbPortBusy, "USB port is in use"):
                     radio.run("identify")
 
     def test_scan_resume_warning_does_not_change_the_programming_response(self):
@@ -502,6 +502,12 @@ class WebTests(unittest.TestCase):
         self.assertEqual(json.loads(body), {"systems": []})
         self.radio.run.side_effect = Busy("Scanner is busy")
         self.assertEqual(self.call("/api/identify", {})[0], 409)
+        for error, reason in ((Busy("Waiting"), "request_in_progress"),
+                              (UsbPortBusy("USB port is in use"), "usb_port_in_use")):
+            self.radio.run.side_effect = error
+            status, _, body = self.call("/api/live-display", {})
+            self.assertEqual(status, 409)
+            self.assertEqual(json.loads(body)["busy_reason"], reason)
 
     def test_oversized_request_stops_before_radio_access(self):
         self.assertEqual(self.call("/api/program", {"csv": "x" * MAX_REQUEST})[0], 413)
