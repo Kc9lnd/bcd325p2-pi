@@ -34,19 +34,22 @@ function listProfileSystems(target, systems) {
   target.replaceChildren(...rows);
 }
 
+async function downloadBackup(response, fallback) {
+  const filename = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition"));
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename ? filename[1] : fallback;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
 function bindProfileDownload(action, label, fallback) {
   element(action).addEventListener("click", () => {
     run(profileStatus, `Reading ${label}. This can take a few minutes…`, async () => {
-      const response = await request(action);
-      const filename = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition"));
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename ? filename[1] : fallback;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      await downloadBackup(await request(action), fallback);
       showStatus(profileStatus, action === "full-backup-export" ? "Full backup downloaded." : "Location profile downloaded.");
     });
   });
@@ -188,3 +191,66 @@ profileReplace.addEventListener("click", () => {
     showStatus(profileStatus, messages.join(" "), needsAttention);
   });
 });
+
+
+for (const panel of document.querySelectorAll("[data-section-backup]")) {
+  const section = panel.dataset.sectionBackup;
+  const label = {settings: "scanner settings", tone_out: "Fire Tone-Out", weather: "weather and SAME settings"}[section];
+  const prefix = section === "tone_out" ? "tone-out" : section;
+  const file = panel.querySelector('input[type="file"]');
+  const status = panel.querySelector("[data-backup-status]");
+  const restore = panel.querySelector("[data-backup-restore]");
+  let pending = null;
+
+  function clearSectionPlan() {
+    pending = null;
+    restore.hidden = true;
+    restore.disabled = true;
+  }
+  file.addEventListener("change", () => {
+    clearSectionPlan();
+    showStatus(status, "");
+  });
+  panel.querySelector("[data-backup-download]").addEventListener("click", () => {
+    run(status, `Reading ${label}…`, async () => {
+      await downloadBackup(await request("section-backup-export", {section}), `${prefix}-backup.json`);
+      showStatus(status, "Backup downloaded.");
+    });
+  });
+  panel.querySelector("[data-backup-preview]").addEventListener("click", () => {
+    if (operationActive) return;
+    clearSectionPlan();
+    run(status, "Checking the backup and reading current values…", async () => {
+      const selected = file.files[0];
+      if (!selected) throw new Error("Choose a backup file first.");
+      if (selected.size > 256 * 1024) throw new Error("Choose an individual backup for this section.");
+      let backup;
+      try {
+        backup = JSON.parse(await selected.text());
+      } catch {
+        throw new Error("The backup is not valid JSON.");
+      }
+      const {model, changes, signature} = await (await request("section-backup-preview", {section, backup})).json();
+      if (!changes) {
+        showStatus(status, `${model} already matches the backup.`);
+        return;
+      }
+      pending = {section, backup, signature};
+      restore.hidden = false;
+      restore.disabled = false;
+      showStatus(status, `${model} · ${changes} values would change. The programmer saves a recovery backup before writing.`);
+    });
+  });
+  restore.addEventListener("click", () => {
+    if (operationActive || !pending || !window.confirm(`Restore ${label} from the selected backup?`)) return;
+    const payload = pending;
+    clearSectionPlan();
+    run(status, `Restoring and verifying ${label}…`, async () => {
+      element(`${prefix}-form`).hidden = true;
+      const overview = document.getElementById(`${prefix}-overview`);
+      if (overview) overview.hidden = true;
+      const result = await (await request("section-backup-restore", payload)).json();
+      showStatus(status, `Restored and verified ${result.changes} values. Recovery backup on the host at ${result.backup}.`);
+    });
+  });
+}

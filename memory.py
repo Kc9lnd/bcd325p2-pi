@@ -313,7 +313,7 @@ def checked_key(value, field, maximum):
     return str(int(value))
 
 
-def prepare_details(radio, selected, record, values, *, system_only=False):
+def prepare_details(radio, selected, record, values, *, system_only=False, allow_unchanged=False):
     if "row" in selected or (system_only and set(selected) != {"system"}):
         raise ValueError("Choose a saved system, site, or group")
     command, key, current = details_target(radio, selected, record, system_only=system_only)
@@ -363,11 +363,33 @@ def prepare_details(radio, selected, record, values, *, system_only=False):
         if any(location.get(field) is None for field in ("latitude", "longitude", "range")):
             raise ValueError("Enter latitude, longitude, and range together")
     if not after:
+        if allow_unchanged:
+            return None
         raise ValueError("Change at least one setting")
     return {"action": "save-details", "command": command, "index": key, "system": record[1],
             "title": current[1] if "container" in selected else record[1],
             "before": {field: before[field] for field in after}, "after": after,
             "signature": content_signature([selected, record[:2], current])}
+
+
+def prepare_system_edit(radio, selected, record, values):
+    system_fields = DETAIL_FIELDS["SIN"][1]
+    trunk_fields = DETAIL_FIELDS["TRN"][1] if record[0] not in ("CNV", "EDS") else {}
+    fields(values, "System settings", (), set(system_fields) | set(trunk_fields))
+    writes = []
+    for allowed, system_only in ((system_fields, True), (trunk_fields, False)):
+        requested = {key: value for key, value in values.items() if key in allowed}
+        if requested:
+            plan = prepare_details(radio, selected, record, requested,
+                                   system_only=system_only, allow_unchanged=True)
+            if plan:
+                writes.append(plan)
+    if not writes:
+        raise ValueError("Change at least one setting")
+    return {"action": "edit-system", "title": record[1], "index": selected["system"],
+            "before": {key: value for plan in writes for key, value in plan["before"].items()},
+            "after": {key: value for plan in writes for key, value in plan["after"].items()},
+            "writes": writes}
 
 
 def save_details(radio, plan):
@@ -574,10 +596,18 @@ def delete_plan(radio, selected, record):
 
 def validate_operation(data):
     fields(data, "Operation", ("action", "selection"), ("values",))
-    if data["action"] not in ("delete", "delete-channels", "delete-frequencies", "rename", "save-row", "save-details", "save-system-details", "save-band-plan", "save-site-keys", "copy-rows", "copy-groups", "copy-sites"):
+    if data["action"] not in ("delete", "delete-systems", "delete-channels", "delete-frequencies", "edit-system", "rename", "save-row", "save-details", "save-system-details", "save-band-plan", "save-site-keys", "copy-rows", "copy-groups", "copy-sites"):
         raise ValueError("Unknown memory operation")
     result = {"action": data["action"], "selection": selector(data["selection"])}
-    if result["action"] == "delete-frequencies":
+    if result["action"] == "delete-systems":
+        fields(data.get("values"), "System deletion", ("systems",), ())
+        keys = [memory_index(key) for key in entries(data["values"]["systems"], "Selected systems", 500)]
+        if result["selection"] != {"system": keys[0]} or len(keys) != len(set(keys)):
+            raise ValueError("Select each system only once.")
+        result["values"] = {"systems": keys}
+    elif result["action"] == "edit-system" and result["selection"].keys() != {"system"}:
+        raise ValueError("Choose one saved system.")
+    elif result["action"] == "delete-frequencies":
         selected = result["selection"]
         if selected.get("section") != "sites" or "container" not in selected or "row" in selected:
             raise ValueError("Select one site for frequency deletion")
@@ -1144,7 +1174,20 @@ def apply_copy(radio, work, kind, group):
         verified += 1
 
 
+def system_batch_delete_plan(radio, keys):
+    roster = dict(radio.systems())
+    targets = []
+    for key in keys:
+        record = roster.get(key)
+        if record is None or system_summary(key, record)["protected"]:
+            raise ScannerError("A selected system is missing or read only. Refresh the list.")
+        targets.append(delete_plan(radio, {"system": key}, record))
+    return {"action": "delete-systems", "rows": targets}
+
+
 def prepare_operation(radio, operation):
+    if operation["action"] == "delete-systems":
+        return system_batch_delete_plan(radio, operation["values"]["systems"])
     selected = operation["selection"]
     record = get_system(radio, selected["system"])
     if system_summary(selected["system"], record)["protected"]:
@@ -1168,6 +1211,8 @@ def prepare_operation(radio, operation):
         return frequency_delete_plan(radio, selected, record, operation["values"]["rows"])
     if action == "save-band-plan":
         return prepare_band_plan(radio, selected, record, operation["values"])
+    if action == "edit-system":
+        return prepare_system_edit(radio, selected, record, operation["values"])
     if action in ("save-details", "save-system-details"):
         return prepare_details(radio, selected, record, operation["values"],
                                system_only=action == "save-system-details")
@@ -1425,6 +1470,27 @@ def apply_operation(radio, operation, expected):
     plan = prepare_operation(radio, operation)
     if plan != expected:
         raise ScannerError("The scanner data changed after preview. Review a new preview before writing.")
+    if plan["action"] == "delete-systems":
+        keys = {row["index"] for row in plan["rows"]}
+        acknowledged = 0
+        try:
+            for row in plan["rows"]:
+                radio.set("DSY", row["index"])
+                acknowledged += 1
+            remaining = keys & {index for index, _ in radio.systems()}
+            if remaining:
+                raise ScannerError(f"The scanner still lists {len(remaining)} selected system(s).")
+        except (ScannerError, OSError) as error:
+            raise ScannerError(f"The scanner acknowledged {acknowledged} of {len(keys)} system deletions. "
+                               f"Read saved systems again before retrying. {error}") from error
+        return {"action": plan["action"], "deleted": len(keys)}
+    if plan["action"] == "edit-system":
+        for write in plan["writes"]:
+            try:
+                save_details(radio, write)
+            except (ScannerError, OSError) as error:
+                raise ScannerError(f"Some system settings may have changed. Reload the system. {error}") from error
+        return {"action": plan["action"], "title": plan["title"]}
     if plan["action"] == "delete":
         delete_record(radio, operation["selection"])
     elif plan["action"] == "delete-frequencies":

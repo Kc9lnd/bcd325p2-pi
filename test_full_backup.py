@@ -72,6 +72,45 @@ class FullBackupTests(unittest.TestCase):
             full_backup.restore_device(radio, legacy)
             write.assert_not_called()
 
+    def test_individual_backups_restore_only_the_selected_section(self):
+        for section, saved, current in (
+            ("settings", self.settings, {**self.settings, "volume": 3}),
+            ("tone_out", self.alerts["tone_out"], [
+                {**self.alerts["tone_out"][0], "name": "Before"}, *self.alerts["tone_out"][1:]
+            ]),
+            ("weather", self.alerts["weather"], [
+                *self.alerts["weather"][:5], {**self.alerts["weather"][5], "fips_8": ""}
+            ]),
+        ):
+            with self.subTest(section=section), \
+                    patch.object(full_backup, "read_backup_section", side_effect=[saved, current, current, saved]) as read, \
+                    patch.object(full_backup, "save_backup", return_value="recovery.json") as recovery, \
+                    patch.object(full_backup, "write_settings") as settings, \
+                    patch.object(full_backup, "write_alert_settings") as alerts:
+                backup = full_backup.capture_section_backup(self.radio, section)
+                plan = full_backup.restore_section(self.radio, backup)
+                self.assertEqual(plan["changes"], 1)
+                settings.assert_not_called()
+                alerts.assert_not_called()
+                restored = full_backup.restore_section(self.radio, backup, plan["signature"])
+                self.assertEqual(restored["backup"], "recovery.json")
+                self.assertTrue(all(args == (self.radio, section) for args, _ in read.call_args_list))
+                self.assertEqual(recovery.call_args.args[0]["values"], current)
+                self.assertEqual(settings.call_count, int(section == "settings"))
+                self.assertEqual(alerts.call_count, int(section != "settings"))
+
+    def test_section_restore_rejects_wrong_model_and_stale_preview(self):
+        backup = full_backup.package_section(self.radio.model, "settings", self.settings)
+        with self.assertRaisesRegex(ValueError, "individual backup"):
+            full_backup.validate_section_backup(backup, "weather")
+        with self.assertRaisesRegex(ValueError, "connected scanner"):
+            full_backup.restore_section(Mock(model="BCD996P2"), backup)
+        with patch.object(full_backup, "read_backup_section", return_value=self.settings), \
+                patch.object(full_backup, "save_backup") as recovery:
+            with self.assertRaisesRegex(ScannerError, "Preview"):
+                full_backup.restore_section(self.radio, backup, "0" * 64)
+            recovery.assert_not_called()
+
     def test_mobile_indexed_settings_are_written_and_verified(self):
         from radio_settings import write_settings
         from scanner import Scanner

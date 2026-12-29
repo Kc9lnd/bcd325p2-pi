@@ -33,6 +33,52 @@ class MemoryTests(unittest.TestCase):
         self.addCleanup(lambda: self.assertFalse(wire.exchanges))
         return Scanner(wire)
 
+    def test_bulk_system_delete_checks_preview_and_preserves_other_systems(self):
+        radio = Mock()
+        roster = {1: system_record("CNV", "First"), 2: system_record("CNV", "Second"),
+                  3: system_record("CNV", "Protected", protected="1")}
+        radio.systems.side_effect = lambda: list(roster.items())
+        radio.chain.return_value = []
+        radio.set.side_effect = lambda command, key: roster.pop(key)
+        operation = validate_operation({"action": "delete-systems", "selection": {"system": 1},
+                                        "values": {"systems": [1, 2]}})
+        plan = prepare_operation(radio, operation)
+        radio.set.assert_not_called()
+        roster[2][1] = "Changed"
+        with self.assertRaisesRegex(ScannerError, "changed after preview"):
+            apply_operation(radio, operation, plan)
+        radio.set.assert_not_called()
+        roster[2][1] = "Second"
+        result = apply_operation(radio, operation, plan)
+        self.assertEqual(result["deleted"], 2)
+        self.assertEqual(radio.set.call_args_list, [call("DSY", 1), call("DSY", 2)])
+        self.assertEqual(list(roster), [3])
+
+    def test_combined_system_edit_previews_and_verifies_sin_and_trn(self):
+        radio = Mock()
+        system = system_record("P25S", "Before")
+        trunk = ["0"] * 29
+        radio.systems.side_effect = lambda: [(1, list(system))]
+        radio.ask.side_effect = lambda command, *_args, **_kw: list(trunk if command == "TRN" else system)
+
+        def write(command, key, *values):
+            self.assertEqual(key, 1)
+            if command == "SIN":
+                system[1] = values[0]
+            else:
+                self.assertEqual(command, "TRN")
+                trunk[0] = str(values[0])
+
+        radio.set.side_effect = write
+        operation = validate_operation({"action": "edit-system", "selection": {"system": 1},
+                                        "values": {"name": "After", "id_mode": "ID Search"}})
+        plan = prepare_operation(radio, operation)
+        self.assertEqual(plan["before"], {"name": "Before", "id_mode": "ID Scan"})
+        self.assertEqual(plan["after"], {"name": "After", "id_mode": "ID Search"})
+        radio.set.assert_not_called()
+        apply_operation(radio, operation, plan)
+        self.assertEqual((system[1], trunk[0]), ("After", "1"))
+
     def test_channel_overview_and_bulk_deletion_across_groups(self):
         source = system_record("CNV", "County", "2", "5")
         first = channel_reply("Fire").split(",")[1:]

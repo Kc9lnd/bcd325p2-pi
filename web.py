@@ -20,8 +20,9 @@ import threading
 from dmr import apply_update, get_plan, index, read_site, read_sites, read_systems, validate_update
 from memory import apply_operation, prepare_operation, read_band_plan, read_memory, read_memory_usage, read_quick_key_usage, selector, validate_operation
 from alert_settings import ALERT_SECTIONS, alert_snapshot, alert_target, read_alert_settings, validate_alert_changes, write_alert_settings
-from full_backup import (CONFIRM_FULL, capture_full_backup, full_replacement, is_full_backup,
-                         restore_device, validate_backup)
+from full_backup import (CONFIRM_FULL, SECTION_BACKUPS, capture_full_backup, capture_section_backup,
+                         full_replacement, is_full_backup, restore_device, restore_section,
+                         validate_backup, validate_section_backup)
 from profiles import CONFIRM, apply_quick_key_states, capture, replacement, validate_profile
 from radio_settings import adjust_volume, read_settings, validate_settings, write_settings
 from trunk import TRUNK_TYPES, program_trunk, validate_p25, validate_trunk
@@ -45,7 +46,8 @@ ASSETS = {
 }
 USERNAME = "scanner"
 PROFILE_UPLOADS = {"/api/profile-preview", "/api/profile-replace", "/api/profile-quick-keys"}
-API_PATHS = PROFILE_UPLOADS | {"/api/full-backup-export", "/api/alert-overview", "/api/profile-export", "/api/live-volume", "/api/site-quick-key", "/api/enabled-quick-keys", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
+SECTION_BACKUP_PATHS = {"/api/section-backup-export", "/api/section-backup-preview", "/api/section-backup-restore"}
+API_PATHS = PROFILE_UPLOADS | SECTION_BACKUP_PATHS | {"/api/full-backup-export", "/api/alert-overview", "/api/profile-export", "/api/live-volume", "/api/site-quick-key", "/api/enabled-quick-keys", "/api/live-display", "/api/live-key", "/api/identify", "/api/export", "/api/preview", "/api/program",
              "/api/p25-preview", "/api/p25-program", "/api/trunk-preview", "/api/trunk-program", "/api/settings", "/api/settings-save",
              "/api/alert-settings", "/api/alert-settings-save",
              "/api/dmr-systems", "/api/dmr-sites", "/api/dmr-site",
@@ -146,6 +148,10 @@ class Radio:
                     "system_names_incomplete": not usage["complete"]}
         if action == "export":
             return scanner.snapshot(firmware)
+        if action == "section-backup-export":
+            return capture_section_backup(scanner, system)
+        if action in ("section-backup-preview", "section-backup-restore"):
+            return restore_section(scanner, system, groups)
         if action == "full-backup-export":
             return capture_full_backup(scanner, firmware)
         if action == "alert-overview":
@@ -370,6 +376,25 @@ class Handler(BaseHTTPRequestHandler):
             date = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
             model = snapshot.get("model", MODEL).lower()
             return snapshot, {"Content-Disposition": f'attachment; filename="{model}-{date}.json"'}
+
+        if self.path in SECTION_BACKUP_PATHS:
+            section = data.get("section")
+            if not isinstance(section, str) or section not in SECTION_BACKUPS:
+                raise ValueError("Choose scanner settings, Fire Tone-Out, or weather alerts.")
+            action = self.path.removeprefix("/api/")
+            if action == "section-backup-export":
+                backup = radio.run(action, section)
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
+                filename = f"{backup['model'].lower()}-{SECTION_BACKUPS[section]}-{stamp}.json"
+                return backup, {"Content-Disposition": f'attachment; filename="{filename}"'}
+            backup = data.get("backup")
+            validate_section_backup(backup, section)
+            if action == "section-backup-preview":
+                return radio.run(action, backup), {}
+            signature = data.get("signature")
+            if not isinstance(signature, str) or len(signature) != 64:
+                raise ValueError("Preview this backup before restoring it.")
+            return radio.run(action, backup, signature), {}
 
         if self.path in {"/api/profile-export", "/api/full-backup-export"}:
             full = self.path == "/api/full-backup-export"

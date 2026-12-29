@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.19.4</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.20.0</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -176,9 +176,12 @@
 
       <section id="mem-systems-list" class="preview" aria-labelledby="mem-systems-title" hidden>
         <h3 id="mem-systems-title">All saved systems</h3>
+        <div class="actions">
+          <button type="button" id="mem-delete-systems" class="danger" disabled>Preview selected system deletion</button>
+        </div>
         <div id="mem-systems-table" class="table-scroll" tabindex="0" aria-labelledby="mem-systems-title">
           <table>
-            <thead><tr><th scope="col">System</th><th scope="col">Type</th><th scope="col">Quick key</th>
+            <thead><tr><th scope="col">Select</th><th scope="col">System</th><th scope="col">Type</th><th scope="col">Quick key</th>
               <th scope="col">Index</th><th scope="col">Actions</th></tr></thead>
             <tbody id="mem-systems-rows"></tbody>
           </table>
@@ -500,8 +503,6 @@
       </div>
       <div class="actions" id="mem-system-actions" hidden>
         <button type="button" id="mem-system-settings">Edit system settings</button>
-        <button type="button" id="mem-trunk-settings" hidden>Edit trunk options</button>
-        <button type="button" id="mem-system-rename">Rename system</button>
         <button type="button" id="mem-copy-groups-button" hidden>Copy talkgroup groups</button>
         <button type="button" id="mem-copy-sites-button" hidden>Copy sites</button>
         <button type="button" id="mem-system-delete" class="danger">Preview system deletion</button>
@@ -773,6 +774,17 @@
       <p>Read the current values, then change the settings you want to save.</p>
       <div class="actions"><button id="read-settings" type="button">Read scanner settings</button></div>
       <p class="feedback" id="settings-status" role="status"></p>
+      <details class="preview" data-section-backup="settings">
+        <summary>Scanner settings backup and restore</summary>
+        <div class="actions"><button type="button" data-backup-download>Download backup</button></div>
+        <label for="settings-backup-file">Choose a backup file</label>
+        <input type="file" id="settings-backup-file" accept=".json,application/json">
+        <div class="actions">
+          <button type="button" data-backup-preview>Preview restore</button>
+          <button type="button" class="danger" data-backup-restore hidden disabled>Restore backup</button>
+        </div>
+        <p class="feedback" data-backup-status role="status"></p>
+      </details>
       <form id="settings-form" hidden>
         <div class="settings-grid" id="settings-fields"></div>
         <div class="actions"><button class="primary" type="submit">Save changed settings</button></div>
@@ -793,6 +805,17 @@
       </div>
       <p class="feedback" id="tone-out-status" role="status"></p>
       <div id="tone-out-overview" class="preview" hidden></div>
+      <details class="preview" data-section-backup="tone_out">
+        <summary>Fire Tone-Out backup and restore</summary>
+        <div class="actions"><button type="button" data-backup-download>Download backup</button></div>
+        <label for="tone-out-backup-file">Choose a backup file</label>
+        <input type="file" id="tone-out-backup-file" accept=".json,application/json">
+        <div class="actions">
+          <button type="button" data-backup-preview>Preview restore</button>
+          <button type="button" class="danger" data-backup-restore hidden disabled>Restore backup</button>
+        </div>
+        <p class="feedback" data-backup-status role="status"></p>
+      </details>
       <form id="tone-out-form" hidden>
         <div class="settings-grid" id="tone-out-fields"></div>
         <div class="actions"><button class="primary" type="submit">Save Tone-Out slot</button></div>
@@ -815,6 +838,17 @@
       </div>
       <p class="feedback" id="weather-status" role="status"></p>
       <div id="weather-overview" class="preview" hidden></div>
+      <details class="preview" data-section-backup="weather">
+        <summary>Weather and SAME settings backup and restore</summary>
+        <div class="actions"><button type="button" data-backup-download>Download backup</button></div>
+        <label for="weather-backup-file">Choose a backup file</label>
+        <input type="file" id="weather-backup-file" accept=".json,application/json">
+        <div class="actions">
+          <button type="button" data-backup-preview>Preview restore</button>
+          <button type="button" class="danger" data-backup-restore hidden disabled>Restore backup</button>
+        </div>
+        <p class="feedback" data-backup-status role="status"></p>
+      </details>
       <form id="weather-form" hidden>
         <div class="settings-grid" id="weather-fields"></div>
         <div class="actions"><button class="primary" type="submit">Save weather settings</button></div>
