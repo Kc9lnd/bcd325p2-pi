@@ -187,6 +187,25 @@ class ScannerTests(unittest.TestCase):
         self.assertNotIn("glyphs", off["rows"][0])
         self.assertTrue(off["close_call"])
 
+    def test_read_restores_only_a_continuous_backlight_that_went_dark(self):
+        frame = "STS,0000,SCAN,,System,,Group,,Channel,,0,0,0,0,,,2,RED,"
+        for mode, before, after, restore in (("IF", "2", "0", True), ("IF", "2", "2", False),
+                                             ("IF", "2", "", False), ("SQ", "2", None, False),
+                                             ("IF", "0", None, False)):
+            with self.subTest(mode=mode, before=before, after=after):
+                exchanges = [("STS", frame + before), ("PRG", "PRG,OK")]
+                if before == "2":
+                    exchanges.append(("BLT", f"BLT,{mode},,2"))
+                exchanges.extend([("EPG", "EPG,OK"), ("KEY,S,P", "KEY,OK")])
+                if after is not None:
+                    exchanges.append(("STS", frame + after))
+                if restore:
+                    exchanges.append(("KEY,P,P", "KEY,OK"))
+                radio = self.radio(exchanges)
+                with radio.programming(resume_scan=True, preserve_backlight=True):
+                    pass
+                self.assertTrue(radio.scan_resumed)
+
     def test_resume_scan_preserves_a_rejected_write(self):
         radio = self.radio([
             ("PRG", "PRG,OK"), ("SIF,2", "SIF,NG"), ("EPG", "EPG,OK"),

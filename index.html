@@ -15,7 +15,7 @@
 <body>
   <main>
     <header class="page-header">
-      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.20.10</span></p>
+      <p class="model"><span id="scanner-model">Uniden BCD325P2 / BCD996P2</span> <span class="app-version">App v0.20.11</span></p>
       <h1>Programmer</h1>
       <p>Program conventional, P25, and MotoTRBO DMR systems on a scanner connected to your computer.</p>
       <div class="actions">
@@ -36,11 +36,13 @@
             <div id="live-lines">Connecting…</div>
             <div class="scanner-indicators">
               <span id="live-indicators" hidden></span>
-              <span id="live-signal" class="scanner-signal" role="img" hidden>
+            </div>
+            <template id="live-signal">
+              <span class="scanner-signal" role="img" hidden>
                 <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
                 <span aria-hidden="true"></span><span aria-hidden="true"></span>
               </span>
-            </div>
+            </template>
           </div>
           <section class="live-adjustment" aria-labelledby="enabled-quick-keys-title">
             <h3 id="enabled-quick-keys-title">Enabled system / site quick keys</h3>

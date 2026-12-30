@@ -116,7 +116,7 @@ async function run(status, progress, action) {
 
 const liveEnabled = element("live-enabled");
 const liveStatus = element("live-status");
-const liveSignal = element("live-signal");
+const liveSignal = element("live-signal").content.firstElementChild;
 const liveScreen = element("live-screen");
 const liveInterval = 200;
 const liveRetryDelay = 4000;
@@ -142,8 +142,8 @@ function showConnection(scanner) {
   details.hidden = false;
 }
 
-function renderSignal(level, indicator = liveSignal) {
-  if (!Number.isInteger(level) || level < 0 || level > indicator.children.length) {
+function renderSignal(level, indicator) {
+  if (!Number.isInteger(level) || level < 1 || level > indicator.children.length) {
     indicator.hidden = true;
     return;
   }
@@ -168,10 +168,6 @@ function renderDisplay(display) {
   const fingerprint = JSON.stringify(display);
   if (lastDisplay === fingerprint) return;
   lastDisplay = fingerprint;
-  const inlineSignal = display.rows.some(row => row.glyphs?.some(glyph => glyph.kind === "signal"));
-  const showFallbackSignal = !inlineSignal && display.connection?.model !== "BCD996P2" && display.signal > 0;
-  renderSignal(showFallbackSignal ? display.signal : null);
-
   const rows = display.rows.map(row => {
     const line = document.createElement("div");
     line.className = "scanner-lcd-line";
@@ -192,7 +188,6 @@ function renderDisplay(display) {
         cell.style.setProperty("--glyph-cells", glyph.cells);
         if (glyph.kind === "signal") {
           const signal = liveSignal.cloneNode(true);
-          signal.removeAttribute("id");
           signal.classList.add("scanner-signal-inline");
           renderSignal(display.signal, signal);
           cell.append(signal);
@@ -247,7 +242,6 @@ function showDisplayError(error) {
     liveScreen.classList.remove("scanner-lcd-lit");
     liveScreen.dataset.lightColor = "";
   }
-  renderSignal(null);
   for (const signal of liveScreen.querySelectorAll(".scanner-signal-inline")) signal.hidden = true;
   lastDisplay = "";
   const message = `Display unavailable. ${error}`;

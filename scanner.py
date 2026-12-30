@@ -442,11 +442,25 @@ class Scanner:
         ]
         return result
 
+    def read_backlight_state(self):
+        try:
+            return self.live_display()["backlight_on"]
+        except (ScannerError, OSError):
+            return None
+
     @contextmanager
-    def programming(self, *, resume_scan=False):
+    def programming(self, *, resume_scan=False, preserve_backlight=False):
         self.scan_resumed = None
+        light_was_on = (preserve_backlight and self.model == MODEL
+                        and self.read_backlight_state() is True)
         self.set("PRG")
         try:
+            restore_light = False
+            if light_was_on:
+                try:
+                    restore_light = self.ask("BLT")[0] == "IF"
+                except Rejected:
+                    pass
             yield
         finally:
             active_error = sys.exc_info()[0] is not None
@@ -466,6 +480,11 @@ class Scanner:
                             print(f"Could not resume scanning: {error}", file=sys.stderr)
                         else:
                             self.scan_resumed = True
+                            if restore_light and self.read_backlight_state() is False:
+                                try:
+                                    self.press_live_key("light")
+                                except (OSError, ScannerError) as error:
+                                    print(f"Could not restore the scanner backlight: {error}", file=sys.stderr)
             else:
                 print("Serial replies are out of sync. Power-cycle the scanner if it shows Remote Mode.",
                       file=sys.stderr)

@@ -92,7 +92,9 @@ class Radio:
                     return adjust_volume(scanner, **system)
                 result = None
                 try:
-                    with scanner.programming(resume_scan=True):
+                    with scanner.programming(resume_scan=True, preserve_backlight=action in {
+                        "export", "profile-export", "full-backup-export", "section-backup-export", "memory",
+                    }):
                         result = self.programming_action(scanner, firmware, action, system, groups)
                 except (ScannerError, OSError) as error:
                     if action == "profile-replace" and result is not None:
