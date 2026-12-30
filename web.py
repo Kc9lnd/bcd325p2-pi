@@ -56,6 +56,14 @@ API_PATHS = PROFILE_UPLOADS | SECTION_BACKUP_PATHS | {"/api/full-backup-export",
              "/api/rr-parse", "/api/rr-targets", "/api/rr-preview", "/api/rr-program"}
 
 
+PROGRAMMING_READ_ACTIONS = {
+    "alert-overview", "alert-settings", "dmr-preview", "dmr-site", "dmr-sites", "dmr-systems",
+    "export", "full-backup-export", "memory", "memory-preview", "memory-usage", "profile-export",
+    "profile-preview", "quick-key-usage", "rr-preview", "rr-targets", "section-backup-export",
+    "section-backup-preview", "settings", "site-band-plan",
+}
+
+
 class Busy(ScannerError):
     pass
 
@@ -90,11 +98,14 @@ class Radio:
                     return {"sent": system}
                 if action == "live-volume":
                     return adjust_volume(scanner, **system)
+                preserve_backlight = (
+                    action in PROGRAMMING_READ_ACTIONS
+                    or (action == "site-quick-key" and groups is None)
+                    or (action == "named-quick-keys" and system[1] is None)
+                )
                 result = None
                 try:
-                    with scanner.programming(resume_scan=True, preserve_backlight=action in {
-                        "export", "profile-export", "full-backup-export", "section-backup-export", "memory",
-                    }):
+                    with scanner.programming(resume_scan=True, preserve_backlight=preserve_backlight):
                         result = self.programming_action(scanner, firmware, action, system, groups)
                 except (ScannerError, OSError) as error:
                     if action == "profile-replace" and result is not None:

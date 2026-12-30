@@ -373,7 +373,7 @@ class WebTests(unittest.TestCase):
     def test_enabled_quick_keys_reads_all_pages_without_writing(self):
         scanner_id = [("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07")]
         pages = ["1000020001", "0000000001", *(["0000000000"] * 7), "0000000010"]
-        port = SerialScript([*scanner_id, ("PRG", "PRG,OK"),
+        port = SerialScript([*scanner_id, ("STS", "STS,NG"), ("PRG", "PRG,OK"),
                              ("QSL", "QSL," + ",".join(pages)),
                              ("EPG", "EPG,OK"), ("KEY,S,P", "KEY,OK")])
         radio = Radio("/dev/ttyACM0", 115200)
@@ -387,6 +387,22 @@ class WebTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"enabled_keys": [0, 1, 10, 99]})
         self.radio.run.assert_called_once_with("site-quick-key")
+
+    def test_read_saved_systems_keeps_the_backlight_on_through_both_reads(self):
+        frame = "STS,0000,SCAN,,System,,Group,,Channel,,0,0,0,0,,,2,RED,"
+        exchanges = [
+            ("MDL", "MDL,BCD325P2"), ("VER", "VER,Version 1.11.07"),
+            ("STS", frame + "2"), ("PRG", "PRG,OK"), ("BLT", "BLT,IF,,2"),
+            ("EPG", "EPG,OK"), ("KEY,S,P", "KEY,OK"), ("STS", frame + "0"),
+            ("KEY,P,P", "KEY,OK"),
+        ]
+        port = SerialScript(exchanges * 2)
+        radio = Radio("/dev/ttyACM0", 115200)
+        with patch("web.connect") as connect, patch.object(Radio, "programming_action", return_value={}):
+            connect.return_value.__enter__.return_value = Scanner(port)
+            self.assertTrue(radio.run("memory")["_scan_resumed"])
+            self.assertTrue(radio.run("memory-usage")["_scan_resumed"])
+        self.assertFalse(port.exchanges)
 
     def test_live_adjustment_routes_validate_inputs(self):
         self.assertEqual(self.call("/api/site-quick-key", {"key": 100})[0], 400)
